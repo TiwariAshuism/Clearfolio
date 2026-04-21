@@ -16,11 +16,12 @@ type LedgerUpdatedPayload struct {
 	Type      string    `json:"type"`      // BUY|SELL|DEPOSIT|WITHDRAWAL|TRANSFER
 	Asset     string    `json:"asset"`
 	Amount    string    `json:"amount"`    // decimal string
-	ValueINR  string    `json:"value_in_inr"`
-	FeeValueINR string  `json:"fee_value_in_inr"`
+	ValueINRPaise int64 `json:"value_in_inr_paise"`
+	FeeValueINRPaise int64 `json:"fee_value_in_inr_paise,omitempty"`
 	Timestamp time.Time `json:"timestamp"`
 	GroupID   string    `json:"group_id,omitempty"`
 	Source    string    `json:"source,omitempty"`
+	Counterparty string `json:"counterparty,omitempty"`
 }
 
 func PublishLedgerUpdated(

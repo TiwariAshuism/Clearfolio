@@ -22,8 +22,184 @@ func NewPostgresTaxRepository(pool *pgxpool.Pool) *TaxRepository {
 	return &TaxRepository{pool: pool}
 }
 
+// SumFYProceedsBefore returns the sum of sell proceeds (INR paise) for a user
+// within the financial year containing sellTime, strictly before (sellTime,
+// sellEntryID) ordering.
+//
+// It includes proceeds from both realized matches and unmatched sells, since
+// 194S thresholds are based on total consideration.
+func (r *TaxRepository) SumFYProceedsBefore(
+	ctx context.Context,
+	tx pgx.Tx,
+	userID string,
+	fyStart time.Time,
+	sellTime time.Time,
+	sellEntryID string,
+) (int64, error) {
+	var realized int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(SUM(proceeds_paise), 0)::bigint
+		FROM realized_gains
+		WHERE user_id = $1
+		  AND sell_occurred_at >= $2
+		  AND (
+		        sell_occurred_at < $3
+		        OR (sell_occurred_at = $3 AND sell_entry_id < $4)
+		  )
+	`, userID, fyStart.UTC(), sellTime.UTC(), sellEntryID).Scan(&realized); err != nil {
+		return 0, err
+	}
+
+	var unmatched int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(SUM(proceeds_paise), 0)::bigint
+		FROM tax_unmatched_sells
+		WHERE user_id = $1
+		  AND occurred_at >= $2
+		  AND (
+		        occurred_at < $3
+		        OR (occurred_at = $3 AND sell_entry_id < $4)
+		  )
+	`, userID, fyStart.UTC(), sellTime.UTC(), sellEntryID).Scan(&unmatched); err != nil {
+		return 0, err
+	}
+
+	return realized + unmatched, nil
+}
+
+// SumFYProceedsBeforeNoTx is the non-transactional variant of SumFYProceedsBefore.
+func (r *TaxRepository) SumFYProceedsBeforeNoTx(
+	ctx context.Context,
+	userID string,
+	fyStart time.Time,
+	sellTime time.Time,
+) (int64, error) {
+	var realized int64
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(proceeds_paise), 0)::bigint
+		FROM realized_gains
+		WHERE user_id = $1
+		  AND sell_occurred_at >= $2
+		  AND sell_occurred_at < $3
+	`, userID, fyStart.UTC(), sellTime.UTC()).Scan(&realized); err != nil {
+		return 0, err
+	}
+
+	var unmatched int64
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(proceeds_paise), 0)::bigint
+		FROM tax_unmatched_sells
+		WHERE user_id = $1
+		  AND occurred_at >= $2
+		  AND occurred_at < $3
+	`, userID, fyStart.UTC(), sellTime.UTC()).Scan(&unmatched); err != nil {
+		return 0, err
+	}
+
+	return realized + unmatched, nil
+}
+
 func (r *TaxRepository) BeginTx(ctx context.Context) (pgx.Tx, error) {
 	return r.pool.Begin(ctx)
+}
+
+type IncomeEventType string
+
+const (
+	IncomeEventAirdrop     IncomeEventType = "AIRDROP"
+	IncomeEventStakeReward IncomeEventType = "STAKE_REWARD"
+	IncomeEventMiningReward IncomeEventType = "MINING_REWARD"
+)
+
+type IncomeEventInsert struct {
+	UserID       string
+	EventType    IncomeEventType
+	Asset        string
+	QtyText      string
+	FMVPaise     int64
+	OccurredAt   time.Time
+	ReferenceID  string
+	GroupID      *string
+	Source       *string
+}
+
+func (r *TaxRepository) InsertIncomeEvent(ctx context.Context, tx pgx.Tx, in IncomeEventInsert) error {
+	now := time.Now().UTC()
+
+	var gid interface{} = nil
+	if in.GroupID != nil && *in.GroupID != "" {
+		gid = *in.GroupID
+	}
+	var src interface{} = nil
+	if in.Source != nil && *in.Source != "" {
+		src = *in.Source
+	}
+
+	_, err := tx.Exec(ctx, `
+		INSERT INTO tax_income_events (
+			id, user_id, event_type, asset, qty, fmv_inr_paise,
+			occurred_at, reference_id, group_id, source, created_at
+		) VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, $8, $9, $10, $11)
+		ON CONFLICT (user_id, reference_id, event_type, asset) DO NOTHING
+	`, uuid.New(), in.UserID, string(in.EventType), in.Asset, in.QtyText, in.FMVPaise,
+		in.OccurredAt.UTC(), in.ReferenceID, gid, src, now)
+	return err
+}
+
+type IncomeEventRow struct {
+	EventType   string
+	Asset       string
+	QtyText     string
+	FMVPaise    int64
+	OccurredAt  time.Time
+	ReferenceID string
+	GroupID     *string
+	Source      *string
+}
+
+func (r *TaxRepository) ListIncomeEventsInRange(
+	ctx context.Context,
+	userID string,
+	from time.Time,
+	to time.Time,
+	limit int,
+) ([]IncomeEventRow, error) {
+	if limit <= 0 || limit > 10_000 {
+		limit = 10_000
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT event_type, asset, qty::text, fmv_inr_paise, occurred_at,
+		       reference_id, group_id, source
+		FROM tax_income_events
+		WHERE user_id = $1
+		  AND occurred_at >= $2
+		  AND occurred_at < $3
+		ORDER BY occurred_at ASC, reference_id ASC
+		LIMIT $4
+	`, userID, from.UTC(), to.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []IncomeEventRow
+	for rows.Next() {
+		var r IncomeEventRow
+		if err := rows.Scan(
+			&r.EventType,
+			&r.Asset,
+			&r.QtyText,
+			&r.FMVPaise,
+			&r.OccurredAt,
+			&r.ReferenceID,
+			&r.GroupID,
+			&r.Source,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // WithUserLock takes a per-user advisory lock to serialize FIFO changes.
@@ -96,6 +272,7 @@ func (r *TaxRepository) InboxMarkFailed(
 type OpenLotRow struct {
 	BuyEntryID          string
 	Asset               string
+	LotSource           string
 	BuyOccurredAt       time.Time
 	QtyRemainingText    string
 	CostRemainingPaise  int64
@@ -106,18 +283,20 @@ func (r *TaxRepository) ListOpenLotsForUpdate(
 	tx pgx.Tx,
 	userID string,
 	asset string,
+	lotSource string,
 ) ([]OpenLotRow, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT buy_entry_id,
 		       asset,
+		       lot_source,
 		       buy_occurred_at,
 		       qty_remaining::text,
 		       cost_remaining_paise
 		FROM tax_open_lots
-		WHERE user_id = $1 AND asset = $2
+		WHERE user_id = $1 AND asset = $2 AND lot_source = $3
 		ORDER BY buy_occurred_at ASC, buy_entry_id ASC
 		FOR UPDATE
-	`, userID, asset)
+	`, userID, asset, lotSource)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +308,7 @@ func (r *TaxRepository) ListOpenLotsForUpdate(
 		if err := rows.Scan(
 			&row.BuyEntryID,
 			&row.Asset,
+			&row.LotSource,
 			&row.BuyOccurredAt,
 			&row.QtyRemainingText,
 			&row.CostRemainingPaise,
@@ -144,17 +324,19 @@ func (r *TaxRepository) ListOpenLots(
 	ctx context.Context,
 	userID string,
 	asset string,
+	lotSource string,
 ) ([]OpenLotRow, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT buy_entry_id,
 		       asset,
+		       lot_source,
 		       buy_occurred_at,
 		       qty_remaining::text,
 		       cost_remaining_paise
 		FROM tax_open_lots
-		WHERE user_id = $1 AND asset = $2
+		WHERE user_id = $1 AND asset = $2 AND lot_source = $3
 		ORDER BY buy_occurred_at ASC, buy_entry_id ASC
-	`, userID, asset)
+	`, userID, asset, lotSource)
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +348,7 @@ func (r *TaxRepository) ListOpenLots(
 		if err := rows.Scan(
 			&row.BuyEntryID,
 			&row.Asset,
+			&row.LotSource,
 			&row.BuyOccurredAt,
 			&row.QtyRemainingText,
 			&row.CostRemainingPaise,
@@ -182,12 +365,13 @@ func (r *TaxRepository) ReplaceOpenLots(
 	tx pgx.Tx,
 	userID string,
 	asset string,
+	lotSource string,
 	lots []OpenLotRow,
 ) error {
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM tax_open_lots
-		WHERE user_id = $1 AND asset = $2
-	`, userID, asset); err != nil {
+		WHERE user_id = $1 AND asset = $2 AND lot_source = $3
+	`, userID, asset, lotSource); err != nil {
 		return err
 	}
 
@@ -195,10 +379,10 @@ func (r *TaxRepository) ReplaceOpenLots(
 	for _, lot := range lots {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO tax_open_lots (
-				id, user_id, asset, buy_entry_id, buy_occurred_at,
+				id, user_id, asset, lot_source, buy_entry_id, buy_occurred_at,
 				qty_remaining, cost_remaining_paise, created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $8)
-		`, uuid.New(), userID, asset, lot.BuyEntryID, lot.BuyOccurredAt.UTC(),
+			) VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8, $9, $9)
+		`, uuid.New(), userID, asset, lotSource, lot.BuyEntryID, lot.BuyOccurredAt.UTC(),
 			lot.QtyRemainingText, lot.CostRemainingPaise, now)
 		if err != nil {
 			return err
@@ -506,13 +690,25 @@ type LedgerTrade struct {
 	UserID       string
 	Asset        string
 	Kind         string // "BUY" or "SELL"
+	IsTaxable    bool
+	Source       string
+	Counterparty string
 	QtyText      string
 	ValueINRText string
 	FeeINRText   string
 	OccurredAt   time.Time
 }
 
-// ListLedgerTrades reads from truth ledger (shared DB) and produces BUY/SELL trades.
+// ListLedgerTrades reads from truth ledger (shared DB) and produces events for tax
+// calculation + holdings.
+//
+// Classification logic:
+// - If the group has an INR leg, it is considered a BUY/SELL trade and is taxable.
+// - Otherwise:
+//   - INFLOW is treated as DEPOSIT (non-taxable BUY for holdings)
+//   - OUTFLOW is treated as WITHDRAWAL (non-taxable SELL for holdings)
+// - TRANSFER groups (both INFLOW and OUTFLOW of same asset in same group without INR)
+//   are ignored by excluding groups that have both directions.
 func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]LedgerTrade, error) {
 	rows, err := r.pool.Query(ctx, `
 		WITH fee_by_group AS (
@@ -522,6 +718,16 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			FROM ledger_entries
 			WHERE user_id = $1 AND entry_type = 'FEE'
 			GROUP BY user_id, group_id
+		),
+		group_flags AS (
+			SELECT user_id,
+			       group_id,
+			       BOOL_OR(asset = 'INR') AS has_inr,
+			       BOOL_OR(entry_type = 'INFLOW') AS has_inflow,
+			       BOOL_OR(entry_type = 'OUTFLOW') AS has_outflow
+			FROM ledger_entries
+			WHERE user_id = $1
+			GROUP BY user_id, group_id
 		)
 		SELECT le.reference_id AS entry_id,
 		       le.user_id,
@@ -530,16 +736,23 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 		         WHEN le.entry_type = 'INFLOW' THEN 'BUY'
 		         WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
 		       END AS kind,
+		       gf.has_inr AS is_taxable,
+		       COALESCE(le.source, '') AS source,
+		       COALESCE(le.counterparty, '') AS counterparty,
 		       le.amount::text AS qty,
 		       COALESCE(le.value_in_inr, 0)::text AS value_in_inr,
 		       COALESCE(fg.fee_in_inr, '0') AS fee_in_inr,
 		       le.occurred_at
 		FROM ledger_entries le
+		JOIN group_flags gf
+		  ON gf.user_id = le.user_id AND gf.group_id = le.group_id
 		LEFT JOIN fee_by_group fg
 		  ON fg.user_id = le.user_id AND fg.group_id = le.group_id
 		WHERE le.user_id = $1
 		  AND le.asset <> 'INR'
 		  AND le.entry_type IN ('INFLOW', 'OUTFLOW')
+		  -- Exclude internal transfer groups (no INR, but both directions present).
+		  AND NOT (gf.has_inr = false AND gf.has_inflow = true AND gf.has_outflow = true)
 		ORDER BY le.occurred_at ASC, le.reference_id ASC
 	`, userID)
 	if err != nil {
@@ -555,6 +768,9 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			&t.UserID,
 			&t.Asset,
 			&t.Kind,
+			&t.IsTaxable,
+			&t.Source,
+			&t.Counterparty,
 			&t.QtyText,
 			&t.ValueINRText,
 			&t.FeeINRText,
@@ -590,6 +806,68 @@ type SummaryRow struct {
 	ProfitPaise   int64
 	TaxPaise      int64
 	TDSPaise      int64
+}
+
+func (r *TaxRepository) MonthlySummaryInRange(
+	ctx context.Context,
+	userID string,
+	from time.Time,
+	to time.Time,
+) ([]SummaryRow, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT date_trunc('month', sell_occurred_at)::date AS period_start,
+		       COALESCE(SUM(proceeds_paise), 0)::bigint,
+		       COALESCE(SUM(profit_paise), 0)::bigint,
+		       COALESCE(SUM(tax_paise), 0)::bigint,
+		       COALESCE(SUM(tds_paise), 0)::bigint
+		FROM realized_gains
+		WHERE user_id = $1
+		  AND sell_occurred_at >= $2
+		  AND sell_occurred_at < $3
+		GROUP BY 1
+		ORDER BY 1 ASC
+	`, userID, from.UTC(), to.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []SummaryRow
+	for rows.Next() {
+		var row SummaryRow
+		var periodStart time.Time
+		if err := rows.Scan(&periodStart, &row.ProceedsPaise, &row.ProfitPaise, &row.TaxPaise, &row.TDSPaise); err != nil {
+			return nil, err
+		}
+		row.PeriodStart = periodStart.UTC()
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func (r *TaxRepository) SummaryInRange(
+	ctx context.Context,
+	userID string,
+	from time.Time,
+	to time.Time,
+) (SummaryRow, error) {
+	var row SummaryRow
+	err := r.pool.QueryRow(ctx, `
+		SELECT $2::timestamptz AS period_start,
+		       COALESCE(SUM(proceeds_paise), 0)::bigint,
+		       COALESCE(SUM(profit_paise), 0)::bigint,
+		       COALESCE(SUM(tax_paise), 0)::bigint,
+		       COALESCE(SUM(tds_paise), 0)::bigint
+		FROM realized_gains
+		WHERE user_id = $1
+		  AND sell_occurred_at >= $2
+		  AND sell_occurred_at < $3
+	`, userID, from.UTC(), to.UTC()).Scan(&row.PeriodStart, &row.ProceedsPaise, &row.ProfitPaise, &row.TaxPaise, &row.TDSPaise)
+	if err != nil {
+		return SummaryRow{}, err
+	}
+	row.PeriodStart = row.PeriodStart.UTC()
+	return row, nil
 }
 
 func (r *TaxRepository) MonthlySummary(ctx context.Context, userID string, year int) ([]SummaryRow, error) {
@@ -679,6 +957,65 @@ func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit i
 		ORDER BY sell_occurred_at DESC, sell_entry_id DESC
 		LIMIT $2
 	`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []RealizedRow
+	for rows.Next() {
+		var rr RealizedRow
+		if err := rows.Scan(
+			&rr.Asset,
+			&rr.SellEntryID,
+			&rr.BuyEntryID,
+			&rr.MatchedQtyText,
+			&rr.ProceedsPaise,
+			&rr.CostPaise,
+			&rr.FeePaise,
+			&rr.ProfitPaise,
+			&rr.TaxPaise,
+			&rr.TDSPaise,
+			&rr.SellOccurredAt,
+			&rr.BuyOccurredAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, rr)
+	}
+	return out, rows.Err()
+}
+
+func (r *TaxRepository) ListRealizedInRange(
+	ctx context.Context,
+	userID string,
+	from time.Time,
+	to time.Time,
+	limit int,
+) ([]RealizedRow, error) {
+	if limit <= 0 || limit > 10_000 {
+		limit = 10_000
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT asset,
+		       sell_entry_id,
+		       buy_entry_id,
+		       matched_qty::text,
+		       proceeds_paise,
+		       cost_paise,
+		       fee_paise,
+		       profit_paise,
+		       tax_paise,
+		       tds_paise,
+		       sell_occurred_at,
+		       buy_occurred_at
+		FROM realized_gains
+		WHERE user_id = $1
+		  AND sell_occurred_at >= $2
+		  AND sell_occurred_at < $3
+		ORDER BY sell_occurred_at ASC, sell_entry_id ASC, buy_entry_id ASC
+		LIMIT $4
+	`, userID, from.UTC(), to.UTC(), limit)
 	if err != nil {
 		return nil, err
 	}

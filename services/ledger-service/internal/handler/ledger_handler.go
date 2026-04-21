@@ -64,17 +64,17 @@ func (h *LedgerHandler) requireUserID(ctx *gofr.Context) (uint64, error) {
 }
 
 type IngestTransactionRequest struct {
-	ID           string     `json:"id"`
-	UserID       string     `json:"user_id"`
-	Type         string     `json:"type"`
-	Asset        string     `json:"asset"`
-	Amount       float64    `json:"amount"`
-	Price        float64    `json:"price"`
-	ValueInINR   float64    `json:"value_in_inr"`
-	Fee          float64    `json:"fee"`
-	FeeAsset     string     `json:"fee_asset"`
-	FeeValueInINR *float64  `json:"fee_value_in_inr,omitempty"`
-	Timestamp    time.Time  `json:"timestamp"`
+	ID                 string    `json:"id"`
+	UserID             string    `json:"user_id"`
+	Type               string    `json:"type"`
+	Asset              string    `json:"asset"`
+	Amount             string    `json:"amount"`
+	Price              string    `json:"price,omitempty"`
+	ValueInINRPaise    int64     `json:"value_in_inr_paise"`
+	Fee                string    `json:"fee,omitempty"`
+	FeeAsset           string    `json:"fee_asset"`
+	FeeValueInINRPaise int64     `json:"fee_value_in_inr_paise,omitempty"`
+	Timestamp          time.Time `json:"timestamp"`
 }
 
 func (h *LedgerHandler) IngestTransaction(ctx *gofr.Context) (interface{}, error) {
@@ -100,22 +100,17 @@ func (h *LedgerHandler) IngestTransaction(ctx *gofr.Context) (interface{}, error
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := h.repo.IngestTransaction(ctx, tx, repository.IngestTransactionInput{
-		ID:         req.ID,
-		UserID:     tokenUserID,
-		Type:       req.Type,
-		Asset:      req.Asset,
-		Amount:     req.Amount,
-		Price:      req.Price,
-		ValueInINR: req.ValueInINR,
-		Fee:        req.Fee,
-		FeeAsset:   req.FeeAsset,
-		FeeValueInINR: func() float64 {
-			if req.FeeValueInINR == nil {
-				return 0
-			}
-			return *req.FeeValueInINR
-		}(),
-		Timestamp:  req.Timestamp,
+		ID:               req.ID,
+		UserID:           tokenUserID,
+		Type:             req.Type,
+		Asset:            req.Asset,
+		AmountText:       req.Amount,
+		PriceText:        req.Price,
+		ValueINRPaise:    req.ValueInINRPaise,
+		FeeText:          req.Fee,
+		FeeAsset:         req.FeeAsset,
+		FeeValueINRPaise: req.FeeValueInINRPaise,
+		Timestamp:        req.Timestamp,
 	}); err != nil {
 		if errors.Is(err, repository.ErrInvalidTransaction) {
 			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"payload"}}
@@ -143,9 +138,9 @@ type TimelineEntry struct {
 }
 
 type TimelineGroup struct {
-	GroupID     string         `json:"group_id"`
-	ReferenceID string         `json:"reference_id"`
-	OccurredAt  time.Time      `json:"occurred_at"`
+	GroupID     string          `json:"group_id"`
+	ReferenceID string          `json:"reference_id"`
+	OccurredAt  time.Time       `json:"occurred_at"`
 	Entries     []TimelineEntry `json:"entries"`
 }
 

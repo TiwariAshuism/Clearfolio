@@ -2,26 +2,42 @@ package rules
 
 import "testing"
 
-func TestIndiaVDA_Compute(t *testing.T) {
-	r := NewIndiaVDARules()
+func TestIndiaVDA_TaxAndTDS(t *testing.T) {
+	r := NewIndiaVDARules(DefaultTDSPolicy())
 
 	// Positive profit taxed at 30%.
-	res := r.Compute(10000_00, 50000_00)
-	if res.TaxPaise != 3000_00 {
-		t.Fatalf("expected tax=300000, got %d", res.TaxPaise)
-	}
-	// TDS always 1% of proceeds.
-	if res.TDSPaise != 500_00 {
-		t.Fatalf("expected tds=50000, got %d", res.TDSPaise)
+	tax := r.ComputeTax(10000_00)
+	if tax != 3000_00 {
+		t.Fatalf("expected tax=300000, got %d", tax)
 	}
 
-	// Loss ignored for tax, TDS still applies.
-	res = r.Compute(-5000_00, 20000_00)
-	if res.TaxPaise != 0 {
-		t.Fatalf("expected tax=0, got %d", res.TaxPaise)
+	// Thresholded policy (default specified=50k): at/below threshold => no TDS.
+	tds := r.ComputeTDS(0, 50_000*100)
+	if tds != 0 {
+		t.Fatalf("expected tds=0, got %d", tds)
 	}
-	if res.TDSPaise != 200_00 {
-		t.Fatalf("expected tds=20000, got %d", res.TDSPaise)
+
+	// Crossing threshold => 1% of entire proceeds.
+	tds = r.ComputeTDS(50_000*100, 10_000) // 100.00 INR paise
+	if tds != 100 {
+		t.Fatalf("expected tds=100, got %d", tds)
+	}
+
+	// Loss ignored for tax.
+	tax = r.ComputeTax(-5000_00)
+	if tax != 0 {
+		t.Fatalf("expected tax=0, got %d", tax)
+	}
+}
+
+func TestIndiaVDA_TDSNoThreshold(t *testing.T) {
+	p := DefaultTDSPolicy()
+	p.Mode = TDSPolicyNoThreshold
+	r := NewIndiaVDARules(p)
+
+	tds := r.ComputeTDS(0, 20_000*100)
+	if tds != 200*100 {
+		t.Fatalf("expected tds=20000, got %d", tds)
 	}
 }
 

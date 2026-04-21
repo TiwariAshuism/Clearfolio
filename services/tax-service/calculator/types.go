@@ -32,6 +32,7 @@ type LedgerEntry struct {
 	UserID      string
 	Type        LedgerEntryType
 	Asset       string
+	Source      string
 	Amount      *big.Rat
 	ValueINRPaise int64
 	FeeINRPaise int64
@@ -49,6 +50,7 @@ func (e LedgerEntry) Validate() error {
 	if e.Asset == "" {
 		return errors.New("asset is required")
 	}
+	// Source is optional; empty means "default" bucket.
 	if e.Amount == nil {
 		return errors.New("amount is required")
 	}

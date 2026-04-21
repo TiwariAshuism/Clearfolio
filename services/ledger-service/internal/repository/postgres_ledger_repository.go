@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/repository/ledgersql"
@@ -29,13 +30,14 @@ type IngestTransactionInput struct {
 	ID         string
 	UserID     string
 	Type       string
+	GroupID    string
 	Asset      string
-	Amount     float64
-	Price      float64
-	ValueInINR float64
-	Fee        float64
+	AmountText string
+	PriceText  string
+	ValueINRPaise int64
+	FeeText    string
 	FeeAsset   string
-	FeeValueInINR float64
+	FeeValueINRPaise int64
 	Timestamp  time.Time
 	Description string
 	Category    string
@@ -111,16 +113,17 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 	if in.ID == "" || in.UserID == "" {
 		return ErrInvalidTransaction
 	}
-	if in.Type != "BUY" && in.Type != "SELL" && in.Type != "DEPOSIT" && in.Type != "WITHDRAWAL" && in.Type != "TRANSFER" {
+	if in.Type != "BUY" && in.Type != "SELL" && in.Type != "DEPOSIT" && in.Type != "WITHDRAWAL" && in.Type != "TRANSFER" &&
+		in.Type != "AIRDROP" && in.Type != "STAKE_REWARD" && in.Type != "MINING_REWARD" {
 		return ErrInvalidTransaction
 	}
 	if in.Asset == "" || in.FeeAsset == "" {
 		return ErrInvalidTransaction
 	}
-	if in.Amount <= 0 || in.ValueInINR <= 0 || in.Fee < 0 {
+	if strings.TrimSpace(in.AmountText) == "" || in.ValueINRPaise <= 0 {
 		return ErrInvalidTransaction
 	}
-	if (in.Type == "BUY" || in.Type == "SELL") && in.Price <= 0 {
+	if (in.Type == "BUY" || in.Type == "SELL") && strings.TrimSpace(in.PriceText) == "" {
 		return ErrInvalidTransaction
 	}
 
@@ -135,6 +138,9 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 	}
 
 	groupID := in.ID
+	if strings.TrimSpace(in.GroupID) != "" {
+		groupID = strings.TrimSpace(in.GroupID)
+	}
 	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 	occurred := pgtype.Timestamptz{Time: in.Timestamp.UTC(), Valid: true}
 
@@ -156,12 +162,15 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 	}
 	meta := in.MetadataJSON
 
-	// Helper to build numeric.
-	toNumeric := func(v float64) (pgtype.Numeric, error) {
+	// Helper to build numeric from decimal string.
+	toNumericText := func(s string) (pgtype.Numeric, error) {
 		var n pgtype.Numeric
-		// pgtype.Numeric.Scan is meant for DB -> Go scanning and does not reliably
-		// accept float64 as a source value. Convert to a decimal string first.
-		return n, n.Scan(strconv.FormatFloat(v, 'f', -1, 64))
+		return n, n.Scan(strings.TrimSpace(s))
+	}
+	toNumericPaise := func(paise int64) (pgtype.Numeric, error) {
+		var n pgtype.Numeric
+		// store value_in_inr as rupees decimal with 2dp
+		return n, n.Scan(strconv.FormatFloat(float64(paise)/100.0, 'f', 2, 64))
 	}
 
 	// Supported mappings:
@@ -183,6 +192,8 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 		assetType = "OUTFLOW"
 	case "TRANSFER":
 		assetType = "TRANSFER"
+	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
+		assetType = "INFLOW"
 	}
 
 	makeUUID := func() pgtype.UUID {
@@ -193,23 +204,31 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 		return out
 	}
 
-	valueInINRNum, err := toNumeric(in.ValueInINR)
+	valueInINRNum, err := toNumericPaise(in.ValueINRPaise)
 	if err != nil {
 		return ErrInvalidTransaction
 	}
-	feeNum, err := toNumeric(in.Fee)
+	feeNum := pgtype.Numeric{}
+	if strings.TrimSpace(in.FeeText) != "" {
+		feeNum, err = toNumericText(in.FeeText)
+		if err != nil {
+			return ErrInvalidTransaction
+		}
+	}
 	if err != nil {
 		return ErrInvalidTransaction
 	}
-	feeValueInINR := in.FeeValueInINR
-	if feeValueInINR <= 0 {
-		feeValueInINR = in.Fee
+	feeValueInINRNum := pgtype.Numeric{}
+	if in.FeeValueINRPaise > 0 {
+		feeValueInINRNum, err = toNumericPaise(in.FeeValueINRPaise)
+		if err != nil {
+			return ErrInvalidTransaction
+		}
 	}
-	feeValueInINRNum, err := toNumeric(feeValueInINR)
 	if err != nil {
 		return ErrInvalidTransaction
 	}
-	assetAmtNum, err := toNumeric(in.Amount)
+	assetAmtNum, err := toNumericText(in.AmountText)
 	if err != nil {
 		return ErrInvalidTransaction
 	}
@@ -300,8 +319,8 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 		}
 	}
 
-	// Fee entry (asset = fee_asset; value_in_inr = fee)
-	if in.Fee > 0 {
+	// Fee entry (asset = fee_asset; value_in_inr = fee_value_in_inr_paise)
+	if strings.TrimSpace(in.FeeText) != "" && in.FeeValueINRPaise > 0 {
 		if _, err := q.CreateLedgerEntry(ctx, ledgersql.CreateLedgerEntryParams{
 			ID:          makeUUID(),
 			UserID:      in.UserID,

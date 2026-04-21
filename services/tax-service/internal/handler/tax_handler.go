@@ -72,6 +72,10 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 	var realized int
 	var unmatched int
 
+	// Track FY proceeds so TDS threshold logic is computed deterministically
+	// during full recompute.
+	fyProceeds := make(map[time.Time]int64)
+
 	for _, t := range trades {
 		qty := new(big.Rat)
 		if _, ok := qty.SetString(t.QtyText); !ok || qty.Sign() <= 0 {
@@ -89,9 +93,7 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		var typ calculator.LedgerEntryType
 		switch t.Kind {
 		case "BUY":
-			typ = calculator.LedgerEntryBuy
-			valuePaise += feePaise
-			feePaise = 0
+		typ = calculator.LedgerEntryBuy
 		case "SELL":
 			typ = calculator.LedgerEntrySell
 		default:
@@ -103,6 +105,7 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 			UserID:        userID,
 			Type:          typ,
 			Asset:         t.Asset,
+			Source:        t.Source,
 			Amount:        qty,
 			ValueINRPaise: valuePaise,
 			FeeINRPaise:   feePaise,
@@ -115,8 +118,42 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		}
 		unmatched += len(um)
 
-		for _, m := range matches {
-			res := h.rules.Compute(m.ProfitINRPaise, m.ProceedsINRPaise)
+		// Determine total TDS for this SELL (thresholded policy), then allocate
+		// proportionally across realized matches.
+		var sellTDSTotal int64
+		var tdsRemaining int64
+		if entry.Type == calculator.LedgerEntrySell && entry.ValueINRPaise > 0 {
+			fyStart := rules.FinancialYearStartUTC(entry.Timestamp)
+			prior := fyProceeds[fyStart]
+			sellTDSTotal = h.rules.ComputeTDS(prior, entry.ValueINRPaise)
+			tdsRemaining = sellTDSTotal
+			fyProceeds[fyStart] = prior + entry.ValueINRPaise
+		}
+
+		// Non-taxable withdrawals consume lots but do not create realized gains.
+		if entry.Type == calculator.LedgerEntrySell && !t.IsTaxable {
+			if len(um) > 0 {
+				return nil, repository.ErrNotEnoughHoldings
+			}
+			continue
+		}
+
+		for i, m := range matches {
+			tax := h.rules.ComputeTax(m.ProfitINRPaise)
+
+			var tds int64
+			if sellTDSTotal > 0 {
+				if i == len(matches)-1 {
+					tds = tdsRemaining
+				} else if entry.ValueINRPaise > 0 {
+					tds = (sellTDSTotal*m.ProceedsINRPaise + entry.ValueINRPaise/2) / entry.ValueINRPaise
+					if tds > tdsRemaining {
+						tds = tdsRemaining
+					}
+				}
+				tdsRemaining -= tds
+			}
+
 			if err := h.repo.InsertRealizedGain(ctx, dbtx, repository.RealizedGainInsert{
 				UserID:         userID,
 				Asset:          m.Asset,
@@ -129,29 +166,32 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 				ProfitPaise:    m.ProfitINRPaise,
 				SellOccurredAt: m.SellTimestamp,
 				BuyOccurredAt:  m.BuyTimestamp,
-				TaxPaise:       res.TaxPaise,
-				TDSPaise:       res.TDSPaise,
+				TaxPaise:       tax,
+				TDSPaise:       tds,
 			}); err != nil {
 				return nil, err
 			}
-			realized++
+			if t.IsTaxable {
+				realized++
+			}
 		}
 	}
 
-	// Persist open lots per asset.
-	for _, asset := range engine.Assets() {
-		lots := engine.Lots(asset)
+	// Persist open lots per (asset, source).
+	for _, as := range engine.AssetSources() {
+		lots := engine.Lots(as.Asset, as.Source)
 		rows := make([]repository.OpenLotRow, 0, len(lots))
 		for _, l := range lots {
 			rows = append(rows, repository.OpenLotRow{
 				BuyEntryID:        l.EntryID,
-				Asset:             asset,
+				Asset:             as.Asset,
+				LotSource:         l.Source,
 				BuyOccurredAt:     l.Timestamp.UTC(),
 				QtyRemainingText:  l.QuantityRem.FloatString(18),
 				CostRemainingPaise: l.CostRemINRPaise,
 			})
 		}
-		if err := h.repo.ReplaceOpenLots(ctx, dbtx, userID, asset, rows); err != nil {
+		if err := h.repo.ReplaceOpenLots(ctx, dbtx, userID, as.Asset, as.Source, rows); err != nil {
 			return nil, err
 		}
 	}
@@ -176,22 +216,42 @@ func (h *TaxHandler) YearlySummary(ctx *gofr.Context) (interface{}, error) {
 	if yearRaw == "" {
 		return nil, gofrhttp.ErrorMissingParam{Params: []string{"year"}}
 	}
+	basis := ctx.Param("basis")
+	if basis == "" {
+		basis = "fy"
+	}
 	var year int
 	if _, err := fmt.Sscanf(yearRaw, "%d", &year); err != nil || year < 2000 || year > 2100 {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"year"}}
 	}
-	row, err := h.repo.YearlySummary(ctx, userID, year)
+
+	var from time.Time
+	var to time.Time
+	switch basis {
+	case "calendar":
+		from = time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+		to = time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	case "fy":
+		from = time.Date(year, time.April, 1, 0, 0, 0, 0, time.UTC)
+		to = time.Date(year+1, time.April, 1, 0, 0, 0, 0, time.UTC)
+	default:
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"basis"}}
+	}
+
+	row, err := h.repo.SummaryInRange(ctx, userID, from, to)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
 		"year":             year,
+		"basis":            basis,
+		"from":             from.Format("2006-01-02"),
+		"to":               to.Add(-time.Nanosecond).Format("2006-01-02"),
 		"total_proceeds":   row.ProceedsPaise,
 		"total_profit":     row.ProfitPaise,
 		"total_tax":        row.TaxPaise,
 		"total_tds":        row.TDSPaise,
 		"currency":         "INR_PAISE",
-		"sell_year_basis":  true,
 	}, nil
 }
 
@@ -204,11 +264,29 @@ func (h *TaxHandler) MonthlySummary(ctx *gofr.Context) (interface{}, error) {
 	if yearRaw == "" {
 		return nil, gofrhttp.ErrorMissingParam{Params: []string{"year"}}
 	}
+	basis := ctx.Param("basis")
+	if basis == "" {
+		basis = "fy"
+	}
 	var year int
 	if _, err := fmt.Sscanf(yearRaw, "%d", &year); err != nil || year < 2000 || year > 2100 {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"year"}}
 	}
-	rows, err := h.repo.MonthlySummary(ctx, userID, year)
+
+	var from time.Time
+	var to time.Time
+	switch basis {
+	case "calendar":
+		from = time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+		to = time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	case "fy":
+		from = time.Date(year, time.April, 1, 0, 0, 0, 0, time.UTC)
+		to = time.Date(year+1, time.April, 1, 0, 0, 0, 0, time.UTC)
+	default:
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"basis"}}
+	}
+
+	rows, err := h.repo.MonthlySummaryInRange(ctx, userID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +303,9 @@ func (h *TaxHandler) MonthlySummary(ctx *gofr.Context) (interface{}, error) {
 	}
 	return map[string]any{
 		"year":    year,
+		"basis":   basis,
+		"from":    from.Format("2006-01-02"),
+		"to":      to.Add(-time.Nanosecond).Format("2006-01-02"),
 		"months":  out,
 	}, nil
 }
@@ -263,6 +344,100 @@ func (h *TaxHandler) ListUnmatched(ctx *gofr.Context) (interface{}, error) {
 	return map[string]any{"items": rows}, nil
 }
 
+func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
+	userID, err := h.requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	fyRaw := ctx.Param("fy")
+	if fyRaw == "" {
+		return nil, gofrhttp.ErrorMissingParam{Params: []string{"fy"}}
+	}
+	var fy int
+	if _, err := fmt.Sscanf(fyRaw, "%d", &fy); err != nil || fy < 2000 || fy > 2100 {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"fy"}}
+	}
+
+	// FY means Apr 1 fy -> Apr 1 fy+1 (UTC).
+	from := time.Date(fy, time.April, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(fy+1, time.April, 1, 0, 0, 0, 0, time.UTC)
+
+	rows, err := h.repo.ListRealizedInRange(ctx, userID, from, to, 10_000)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, map[string]any{
+			"date_of_acquisition": r.BuyOccurredAt.UTC().Format("2006-01-02"),
+			"date_of_transfer":    r.SellOccurredAt.UTC().Format("2006-01-02"),
+			"asset":               r.Asset,
+			"qty":                 r.MatchedQtyText,
+			"proceeds_inr_paise":  r.ProceedsPaise,
+			"cost_inr_paise":      r.CostPaise,
+			"gain_inr_paise":      r.ProfitPaise,
+			"tds_inr_paise":       r.TDSPaise,
+			"sell_tx_id":          r.SellEntryID,
+			"buy_tx_id":           r.BuyEntryID,
+		})
+	}
+
+	return map[string]any{
+		"fy":       fy,
+		"from":     from.Format("2006-01-02"),
+		"to":       to.Add(-time.Nanosecond).Format("2006-01-02"),
+		"currency": "INR_PAISE",
+		"items":    items,
+	}, nil
+}
+
+func (h *TaxHandler) IncomeEvents(ctx *gofr.Context) (interface{}, error) {
+	userID, err := h.requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	fyRaw := ctx.Param("fy")
+	if fyRaw == "" {
+		return nil, gofrhttp.ErrorMissingParam{Params: []string{"fy"}}
+	}
+	var fy int
+	if _, err := fmt.Sscanf(fyRaw, "%d", &fy); err != nil || fy < 2000 || fy > 2100 {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"fy"}}
+	}
+	from := time.Date(fy, time.April, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(fy+1, time.April, 1, 0, 0, 0, 0, time.UTC)
+
+	rows, err := h.repo.ListIncomeEventsInRange(ctx, userID, from, to, 10_000)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, map[string]any{
+			"type":              r.EventType,
+			"asset":             r.Asset,
+			"qty":               r.QtyText,
+			"fmv_inr_paise":     r.FMVPaise,
+			"occurred_at":       r.OccurredAt.UTC().Format(time.RFC3339Nano),
+			"reference_id":      r.ReferenceID,
+			"group_id":          r.GroupID,
+			"source":            r.Source,
+			"currency":          "INR_PAISE",
+		})
+	}
+
+	return map[string]any{
+		"fy":    fy,
+		"from":  from.Format("2006-01-02"),
+		"to":    to.Add(-time.Nanosecond).Format("2006-01-02"),
+		"items": items,
+	}, nil
+}
+
 func (h *TaxHandler) WhatIf(ctx *gofr.Context) (interface{}, error) {
 	userID, err := h.requireUserID(ctx)
 	if err != nil {
@@ -286,19 +461,20 @@ func (h *TaxHandler) WhatIf(ctx *gofr.Context) (interface{}, error) {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"value_in_inr"}}
 	}
 
-	openLots, err := h.repo.ListOpenLots(ctx, userID, asset)
+	openLots, err := h.repo.ListOpenLots(ctx, userID, asset, "")
 	if err != nil {
 		return nil, err
 	}
 
 	engine := calculator.NewFIFOEngine()
-	engine.SetLots(asset, openLotRowsToLots(openLots))
+	engine.SetLots(asset, "", openLotRowsToLots(openLots))
 
 	matches, unmatched, err := engine.ApplyEntry(calculator.LedgerEntry{
 		ID:            fmt.Sprintf("what-if:%d", time.Now().UnixNano()),
 		UserID:        userID,
 		Type:          calculator.LedgerEntrySell,
 		Asset:         asset,
+		Source:        "",
 		Amount:        qty,
 		ValueINRPaise: valuePaise,
 		FeeINRPaise:   0,
@@ -316,10 +492,16 @@ func (h *TaxHandler) WhatIf(ctx *gofr.Context) (interface{}, error) {
 	var tds int64
 	for _, m := range matches {
 		profit += m.ProfitINRPaise
-		res := h.rules.Compute(m.ProfitINRPaise, m.ProceedsINRPaise)
-		tax += res.TaxPaise
-		tds += res.TDSPaise
+		tax += h.rules.ComputeTax(m.ProfitINRPaise)
 	}
+
+	now := time.Now().UTC()
+	fyStart := rules.FinancialYearStartUTC(now)
+	prior, err := h.repo.SumFYProceedsBeforeNoTx(ctx, userID, fyStart, now)
+	if err != nil {
+		return nil, err
+	}
+	tds = h.rules.ComputeTDS(prior, valuePaise)
 
 	return map[string]any{
 		"asset":      asset,

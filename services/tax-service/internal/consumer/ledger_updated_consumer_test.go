@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestPayloadToLedgerEntry_BuyAddsFeeToCostBasis(t *testing.T) {
+func TestPayloadToLedgerEntry_BuyKeepsFeeSeparate(t *testing.T) {
 	value := int64(100_00)
 	fee := int64(5_00)
 	p := LedgerUpdatedPayload{
@@ -23,11 +23,11 @@ func TestPayloadToLedgerEntry_BuyAddsFeeToCostBasis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("payloadToLedgerEntry: %v", err)
 	}
-	if e.ValueINRPaise != 105_00 {
-		t.Fatalf("expected buy cost basis 10500 paise, got %d", e.ValueINRPaise)
+	if e.ValueINRPaise != 100_00 {
+		t.Fatalf("expected buy value 10000 paise, got %d", e.ValueINRPaise)
 	}
-	if e.FeeINRPaise != 0 {
-		t.Fatalf("expected fee moved into cost basis, got %d", e.FeeINRPaise)
+	if e.FeeINRPaise != 5_00 {
+		t.Fatalf("expected fee preserved separately, got %d", e.FeeINRPaise)
 	}
 }
 

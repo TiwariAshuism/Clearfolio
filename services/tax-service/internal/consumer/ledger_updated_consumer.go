@@ -44,12 +44,15 @@ type LedgerUpdatedPayload struct {
 	Amount    string    `json:"amount"` // decimal string
 
 	ValueINRPaise *int64 `json:"value_in_inr_paise,omitempty"`
-	ValueINR      string `json:"value_in_inr,omitempty"` // decimal string
 
 	FeeINRPaise *int64 `json:"fee_in_inr_paise,omitempty"`
 	FeeINR      string `json:"fee_value_in_inr,omitempty"`
 
 	Timestamp time.Time `json:"timestamp"`
+
+	GroupID string `json:"group_id,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Counterparty string `json:"counterparty,omitempty"`
 }
 
 type LedgerUpdatedConsumer struct {
@@ -162,6 +165,48 @@ func (c *LedgerUpdatedConsumer) processMessage(
 		return dbtx.Commit(ctx)
 	}
 
+	// Income events (slab-rate bucket): store separately and do not apply FIFO.
+	switch p.Type {
+	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
+		valuePaise := int64(0)
+		if p.ValueINRPaise != nil {
+			valuePaise = *p.ValueINRPaise
+		}
+
+		qty := new(big.Rat)
+		if _, ok := qty.SetString(p.Amount); !ok || qty.Sign() <= 0 {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, "invalid amount")
+			return dbtx.Commit(ctx)
+		}
+
+		var gid *string
+		if p.GroupID != "" {
+			gid = &p.GroupID
+		}
+		var src *string
+		if p.Source != "" {
+			src = &p.Source
+		}
+
+		if err := c.repo.InsertIncomeEvent(ctx, dbtx, repository.IncomeEventInsert{
+			UserID:      p.UserID,
+			EventType:   repository.IncomeEventType(p.Type),
+			Asset:       p.Asset,
+			QtyText:     qty.FloatString(18),
+			FMVPaise:    valuePaise,
+			OccurredAt:  p.Timestamp.UTC(),
+			ReferenceID: p.ID,
+			GroupID:     gid,
+			Source:      src,
+		}); err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+
+		_ = c.repo.InboxMarkProcessed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset)
+		return dbtx.Commit(ctx)
+	}
+
 	entry, err := payloadToLedgerEntry(p)
 	if err != nil {
 		_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
@@ -175,7 +220,84 @@ func (c *LedgerUpdatedConsumer) processMessage(
 		return dbtx.Commit(ctx)
 	}
 
-	if err := applyIncremental(ctx, dbtx, c.repo, c.rules, c.insights, c.pub, entry); err != nil {
+	isTaxable := true
+	switch p.Type {
+	case "DEPOSIT", "WITHDRAWAL":
+		isTaxable = false
+	case "TRANSFER":
+		// Transfer moves lots from source -> counterparty.
+		from := p.Source
+		to := p.Counterparty
+		if to == "" {
+			to = ""
+		}
+
+		entry, err := payloadToLedgerEntry(p)
+		if err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+		entry.Type = calculator.LedgerEntrySell
+		entry.Source = from
+		entry.ValueINRPaise = 0
+		entry.FeeINRPaise = 0
+
+		// Load FROM lots and consume.
+		openLotsFrom, err := c.repo.ListOpenLotsForUpdate(ctx, dbtx, entry.UserID, entry.Asset, from)
+		if err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+		engineFrom := calculator.NewFIFOEngine()
+		engineFrom.SetLots(entry.Asset, from, openLotRowsToLots(openLotsFrom))
+		matches, unmatched, err := engineFrom.ApplyEntry(entry)
+		if err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+		if len(unmatched) > 0 {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, repository.ErrNotEnoughHoldings.Error())
+			return dbtx.Commit(ctx)
+		}
+
+		if err := c.repo.ReplaceOpenLots(ctx, dbtx, entry.UserID, entry.Asset, from, lotsToOpenLotRows(entry.Asset, engineFrom.Lots(entry.Asset, from))); err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+
+		// Add lots to TO bucket with matched costs.
+		openLotsTo, err := c.repo.ListOpenLotsForUpdate(ctx, dbtx, entry.UserID, entry.Asset, to)
+		if err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+		engineTo := calculator.NewFIFOEngine()
+		engineTo.SetLots(entry.Asset, to, openLotRowsToLots(openLotsTo))
+
+		for i, m := range matches {
+			engineTo.ApplyEntry(calculator.LedgerEntry{
+				ID:            fmt.Sprintf("%s:xfer:%d:%s", p.ID, i, m.BuyEntryID),
+				UserID:        entry.UserID,
+				Type:          calculator.LedgerEntryBuy,
+				Asset:         entry.Asset,
+				Source:        to,
+				Amount:        new(big.Rat).Set(m.Quantity),
+				ValueINRPaise: m.CostINRPaise,
+				FeeINRPaise:   0,
+				Timestamp:     p.Timestamp.UTC(),
+			})
+		}
+
+		if err := c.repo.ReplaceOpenLots(ctx, dbtx, entry.UserID, entry.Asset, to, lotsToOpenLotRows(entry.Asset, engineTo.Lots(entry.Asset, to))); err != nil {
+			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+			return dbtx.Commit(ctx)
+		}
+
+		_ = c.repo.InboxMarkProcessed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset)
+		return dbtx.Commit(ctx)
+	}
+
+	if err := applyIncremental(ctx, dbtx, c.repo, c.rules, c.insights, c.pub, entry, isTaxable); err != nil {
 		_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 		return dbtx.Commit(ctx)
 	}
@@ -215,12 +337,6 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 	var valuePaise int64
 	if p.ValueINRPaise != nil {
 		valuePaise = *p.ValueINRPaise
-	} else if p.ValueINR != "" {
-		v, err := repository.INRStringToPaise(p.ValueINR)
-		if err != nil {
-			return calculator.LedgerEntry{}, err
-		}
-		valuePaise = v
 	}
 
 	var feePaise int64
@@ -238,9 +354,6 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 	switch kind {
 	case "BUY":
 		typ = calculator.LedgerEntryBuy
-		// Fee on BUY increases cost basis.
-		valuePaise += feePaise
-		feePaise = 0
 	case "SELL":
 		typ = calculator.LedgerEntrySell
 	case "FEE":
@@ -254,6 +367,7 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 		UserID:        p.UserID,
 		Type:          typ,
 		Asset:         p.Asset,
+		Source:        p.Source,
 		Amount:        qty,
 		ValueINRPaise: valuePaise,
 		FeeINRPaise:   feePaise,

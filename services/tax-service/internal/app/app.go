@@ -50,7 +50,10 @@ func Run() error {
 	}))
 
 	repo := repository.NewPostgresTaxRepository(dbPool)
-	ruleEngine := rules.NewIndiaVDARules()
+	tdsPolicy := rules.DefaultTDSPolicy()
+	tdsPolicy.Mode = rules.TDSPolicyMode(cfg.TDSMode)
+	tdsPolicy.BuyerCategory = rules.BuyerCategory(cfg.TDSBuyerCategory)
+	ruleEngine := rules.NewIndiaVDARules(tdsPolicy)
 	insightEngine := insights.NewEngine(repo, insights.EngineConfig{
 		MinInterval: 5 * time.Minute,
 		MaxPerDay:   10,
@@ -89,6 +92,8 @@ func Run() error {
 	app.GET("/api/v1/tax/what-if", h.WhatIf)
 	app.GET("/api/v1/tax/realized", h.ListRealized)
 	app.GET("/api/v1/tax/unmatched", h.ListUnmatched)
+	app.GET("/api/v1/tax/reports/schedule-vda", h.ScheduleVDA)
+	app.GET("/api/v1/tax/income-events", h.IncomeEvents)
 
 	// Healthcheck endpoint.
 	app.GET("/api/v1/tax/health", func(c *gofr.Context) (interface{}, error) {

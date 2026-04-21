@@ -21,6 +21,12 @@ type Config struct {
 	JWTExpiration   time.Duration `mapstructure:"JWT_EXPIRATION"`
 	RedpandaBrokers string        `mapstructure:"REDPANDA_BROKERS"`
 	ConsumerGroup   string        `mapstructure:"CONSUMER_GROUP"`
+
+	// TDS (194S) estimation policy.
+	// Modes: "thresholded" | "no_threshold"
+	TDSMode string `mapstructure:"TDS_MODE"`
+	// Buyer categories: "specified" | "other"
+	TDSBuyerCategory string `mapstructure:"TDS_BUYER_CATEGORY"`
 }
 
 func LoadConfig() (*Config, error) {
@@ -32,6 +38,8 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("DB_NAME", "crypto_db")
 	viper.SetDefault("JWT_EXPIRATION", "24h")
 	viper.SetDefault("CONSUMER_GROUP", "tax-service")
+	viper.SetDefault("TDS_MODE", "thresholded")
+	viper.SetDefault("TDS_BUYER_CATEGORY", "specified")
 	viper.AutomaticEnv()
 
 	var cfg Config

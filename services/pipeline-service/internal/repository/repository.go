@@ -134,6 +134,29 @@ func (r *Repository) AddFailure(ctx context.Context, referenceID *string, userID
 	})
 }
 
+func (r *Repository) AddRawRecord(ctx context.Context, tx pgx.Tx, referenceID string, userID *string, source string, payload any) error {
+	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
+	id := uuid.New()
+
+	uid := pgtype.Text{}
+	if userID != nil && *userID != "" {
+		uid = pgtype.Text{String: *userID, Valid: true}
+	}
+
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO pipeline_raw_records (
+			id, reference_id, user_id, source, payload, received_at
+		) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+		ON CONFLICT (reference_id, source) DO NOTHING
+	`, uuidToPgUUID(id), referenceID, uid, source, b, now)
+	return err
+}
+
 func uuidToPgUUID(id uuid.UUID) pgtype.UUID {
 	var out pgtype.UUID
 	copy(out.Bytes[:], id[:])

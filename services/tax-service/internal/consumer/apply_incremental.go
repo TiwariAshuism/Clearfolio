@@ -32,18 +32,30 @@ func applyIncremental(
 	insightEngine *insights.Engine,
 	pub Publisher,
 	entry calculator.LedgerEntry,
+	isTaxable bool,
 ) error {
-	openLots, err := repo.ListOpenLotsForUpdate(ctx, tx, entry.UserID, entry.Asset)
+	openLots, err := repo.ListOpenLotsForUpdate(ctx, tx, entry.UserID, entry.Asset, entry.Source)
 	if err != nil {
 		return err
 	}
 
 	engine := calculator.NewFIFOEngine()
-	engine.SetLots(entry.Asset, openLotRowsToLots(openLots))
+	engine.SetLots(entry.Asset, entry.Source, openLotRowsToLots(openLots))
 
 	matches, unmatched, err := engine.ApplyEntry(entry)
 	if err != nil {
 		return err
+	}
+
+	// Non-taxable paths:
+	// - BUY (e.g., deposit): just updates lots.
+	// - SELL (e.g., withdrawal): consumes lots but should not emit realized gains.
+	if !isTaxable {
+		if len(unmatched) > 0 {
+			return repository.ErrNotEnoughHoldings
+		}
+		newLots := lotsToOpenLotRows(entry.Asset, engine.Lots(entry.Asset, entry.Source))
+		return repo.ReplaceOpenLots(ctx, tx, entry.UserID, entry.Asset, entry.Source, newLots)
 	}
 
 	var totalProfit int64
@@ -65,11 +77,37 @@ func applyIncremental(
 		}
 	}
 
-	for _, m := range matches {
-		res := ruleEngine.Compute(m.ProfitINRPaise, m.ProceedsINRPaise)
+	// Compute sell-level TDS first (thresholded policy) and allocate across matches.
+	var sellTDSTotal int64
+	var tdsRemaining int64
+	if entry.Type == calculator.LedgerEntrySell && entry.ValueINRPaise > 0 {
+		fyStart := rules.FinancialYearStartUTC(entry.Timestamp)
+		prior, err := repo.SumFYProceedsBefore(ctx, tx, entry.UserID, fyStart, entry.Timestamp, entry.ID)
+		if err != nil {
+			return err
+		}
+		sellTDSTotal = ruleEngine.ComputeTDS(prior, entry.ValueINRPaise)
+		tdsRemaining = sellTDSTotal
+	}
+
+	for i, m := range matches {
+		tax := ruleEngine.ComputeTax(m.ProfitINRPaise)
 		totalProfit += m.ProfitINRPaise
-		totalTax += res.TaxPaise
-		totalTDS += res.TDSPaise
+		totalTax += tax
+
+		var tds int64
+		if sellTDSTotal > 0 {
+			if i == len(matches)-1 {
+				tds = tdsRemaining
+			} else if entry.ValueINRPaise > 0 {
+				tds = (sellTDSTotal*m.ProceedsINRPaise + entry.ValueINRPaise/2) / entry.ValueINRPaise
+				if tds > tdsRemaining {
+					tds = tdsRemaining
+				}
+			}
+			tdsRemaining -= tds
+		}
+		totalTDS += tds
 
 		if err := repo.InsertRealizedGain(ctx, tx, repository.RealizedGainInsert{
 			UserID:         m.UserID,
@@ -83,8 +121,8 @@ func applyIncremental(
 			ProfitPaise:    m.ProfitINRPaise,
 			SellOccurredAt: m.SellTimestamp,
 			BuyOccurredAt:  m.BuyTimestamp,
-			TaxPaise:       res.TaxPaise,
-			TDSPaise:       res.TDSPaise,
+			TaxPaise:       tax,
+			TDSPaise:       tds,
 		}); err != nil {
 			return err
 		}
@@ -92,15 +130,15 @@ func applyIncremental(
 		// Maintain cached summaries by SELL year/month.
 		if err := repo.AddToSummary(
 			ctx, tx, entry.UserID, m.SellTimestamp,
-			m.ProceedsINRPaise, m.ProfitINRPaise, res.TaxPaise, res.TDSPaise,
+			m.ProceedsINRPaise, m.ProfitINRPaise, tax, tds,
 		); err != nil {
 			return err
 		}
 	}
 
 	// Persist updated open lots for this asset.
-	newLots := lotsToOpenLotRows(entry.Asset, engine.Lots(entry.Asset))
-	if err := repo.ReplaceOpenLots(ctx, tx, entry.UserID, entry.Asset, newLots); err != nil {
+	newLots := lotsToOpenLotRows(entry.Asset, engine.Lots(entry.Asset, entry.Source))
+	if err := repo.ReplaceOpenLots(ctx, tx, entry.UserID, entry.Asset, entry.Source, newLots); err != nil {
 		return err
 	}
 
@@ -143,6 +181,7 @@ func openLotRowsToLots(rows []repository.OpenLotRow) []*calculator.BuyLot {
 		}
 		out = append(out, &calculator.BuyLot{
 			EntryID:        r.BuyEntryID,
+			Source:         r.LotSource,
 			Timestamp:      r.BuyOccurredAt,
 			QuantityRem:    q,
 			CostRemINRPaise: r.CostRemainingPaise,
@@ -157,6 +196,7 @@ func lotsToOpenLotRows(asset string, lots []*calculator.BuyLot) []repository.Ope
 		out = append(out, repository.OpenLotRow{
 			BuyEntryID:        l.EntryID,
 			Asset:             asset,
+			LotSource:         l.Source,
 			BuyOccurredAt:     l.Timestamp,
 			QtyRemainingText:  ratToNumericString(l.QuantityRem, 18),
 			CostRemainingPaise: l.CostRemINRPaise,

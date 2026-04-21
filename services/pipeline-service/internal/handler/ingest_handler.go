@@ -186,6 +186,13 @@ func reqIDPtr(v string) *string {
 }
 
 func (h *IngestHandler) enqueue(ctx *gofr.Context, tx model.NormalizedTransaction) (interface{}, error) {
+	// Store immutable raw record for audit/replay.
+	dbtx, err := h.repo.BeginTx(ctx)
+	if err == nil {
+		_ = h.repo.AddRawRecord(ctx, dbtx, tx.ID, &tx.UserID, tx.Source, tx)
+		_ = dbtx.Commit(ctx)
+	}
+
 	status, err := service.EnqueueTransaction(ctx, h.repo, h.eventPub, tx)
 	if err != nil {
 		_ = h.repo.AddFailure(ctx, &tx.ID, &tx.UserID, tx.Source, "enqueue", err.Error(), tx)

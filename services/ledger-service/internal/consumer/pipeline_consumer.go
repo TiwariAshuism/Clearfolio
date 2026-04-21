@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,17 +23,22 @@ type TransactionProcessedPayload struct {
 	Type          string    `json:"type"`
 	OrderID       string    `json:"order_id,omitempty"`
 	TradeID       string    `json:"trade_id,omitempty"`
+	GroupID       string    `json:"group_id,omitempty"`
 	Asset         string    `json:"asset"`
-	Amount        float64   `json:"amount"`
-	Price         float64   `json:"price"`
+	Amount        string    `json:"amount"`
+	Price         string    `json:"price,omitempty"`
 	QuoteAsset    string    `json:"quote_asset"`
-	ValueNative   float64   `json:"value_native"`
-	ValueInINR    float64   `json:"value_in_inr"`
-	Fee           float64   `json:"fee"`
+	ValueNative   string    `json:"value_native,omitempty"`
+	ValueInINRPaise int64   `json:"value_in_inr_paise"`
+	Fee           string    `json:"fee,omitempty"`
 	FeeAsset      string    `json:"fee_asset"`
-	FeeValueInINR float64   `json:"fee_value_in_inr"`
+	FeeValueInINRPaise int64 `json:"fee_value_in_inr_paise,omitempty"`
 	Timestamp     time.Time `json:"timestamp"`
 	Source        string    `json:"source"`
+
+	Description  string `json:"description,omitempty"`
+	Category     string `json:"category,omitempty"`
+	Counterparty string `json:"counterparty,omitempty"`
 }
 
 // ParseBrokers splits a comma-separated broker list from environment variables.
@@ -135,15 +139,19 @@ func (c *PipelineConsumer) ingest(ctx context.Context, tx TransactionProcessedPa
 		ID:         tx.ID,
 		UserID:     tx.UserID,
 		Type:       tx.Type,
+		GroupID:    tx.GroupID,
 		Asset:      tx.Asset,
-		Amount:     tx.Amount,
-		Price:      tx.Price,
-		ValueInINR: tx.ValueInINR,
-		Fee:        tx.Fee,
+		AmountText: tx.Amount,
+		PriceText:  tx.Price,
+		ValueINRPaise: tx.ValueInINRPaise,
+		FeeText:    tx.Fee,
 		FeeAsset:   tx.FeeAsset,
-		FeeValueInINR: tx.FeeValueInINR,
+		FeeValueINRPaise: tx.FeeValueInINRPaise,
 		Timestamp:  tx.Timestamp,
 		Source:     tx.Source,
+		Description: tx.Description,
+		Category:    tx.Category,
+		Counterparty: tx.Counterparty,
 	})
 	if err != nil {
 		return err
@@ -161,19 +169,15 @@ func (c *PipelineConsumer) ingest(ctx context.Context, tx TransactionProcessedPa
 		UserID:       tx.UserID,
 		Type:         tx.Type,
 		Asset:        tx.Asset,
-		Amount:       formatFloat(tx.Amount),
-		ValueINR:     formatFloat(tx.ValueInINR),
-		FeeValueINR:  formatFloat(tx.FeeValueInINR),
+		Amount:       tx.Amount,
+		ValueINRPaise: tx.ValueInINRPaise,
+		FeeValueINRPaise: tx.FeeValueInINRPaise,
 		Timestamp:    tx.Timestamp.UTC(),
+		GroupID:      tx.GroupID,
 		Source:       tx.Source,
+		Counterparty: tx.Counterparty,
 	})
 
 	return nil
-}
-
-func formatFloat(v float64) string {
-	// Keep JSON stable and parseable; tax-service uses big.Rat.SetString.
-	// Using -1 preserves precision without trailing zeros.
-	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 

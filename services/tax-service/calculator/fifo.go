@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -28,7 +29,10 @@ type RealizedMatch struct {
 	// FeeINRPaise is the allocated fee for Quantity (from the SELL entry).
 	FeeINRPaise int64
 
-	// ProfitINRPaise = Proceeds - Cost - Fee.
+	// ProfitINRPaise = Proceeds - Cost.
+	//
+	// Note: In this project’s India VDA (115BBH) MVP rules, fees are tracked for
+	// audit/reporting but are not applied as deductions in gain computation.
 	ProfitINRPaise int64
 }
 
@@ -50,6 +54,7 @@ type UnmatchedSell struct {
 // BuyLot tracks remaining quantity and remaining cost for a buy entry.
 type BuyLot struct {
 	EntryID     string
+	Source      string
 	Timestamp   time.Time
 	QuantityRem *big.Rat
 	CostRemINRPaise int64
@@ -70,18 +75,22 @@ type BuyLot struct {
 // - FIFOEngine is not safe for concurrent use; use a per-user lock outside
 //   (or shard by user) to guarantee serialized application.
 type FIFOEngine struct {
-	lotsByAsset map[string][]*BuyLot
+	lotsByKey map[string][]*BuyLot
 }
 
 func NewFIFOEngine() *FIFOEngine {
 	return &FIFOEngine{
-		lotsByAsset: make(map[string][]*BuyLot),
+		lotsByKey: make(map[string][]*BuyLot),
 	}
+}
+
+func lotKey(asset string, source string) string {
+	return asset + "\x1f" + source
 }
 
 // SetLots replaces the FIFO queue for an asset. The engine takes a deep copy.
 // Lots should be provided in FIFO order (oldest first).
-func (e *FIFOEngine) SetLots(asset string, lots []*BuyLot) {
+func (e *FIFOEngine) SetLots(asset string, source string, lots []*BuyLot) {
 	cpLots := make([]*BuyLot, 0, len(lots))
 	for _, lot := range lots {
 		if lot == nil {
@@ -89,21 +98,23 @@ func (e *FIFOEngine) SetLots(asset string, lots []*BuyLot) {
 		}
 		cpLots = append(cpLots, &BuyLot{
 			EntryID:     lot.EntryID,
+			Source:      lot.Source,
 			Timestamp:   lot.Timestamp,
 			QuantityRem: new(big.Rat).Set(lot.QuantityRem),
 			CostRemINRPaise: lot.CostRemINRPaise,
 		})
 	}
-	e.lotsByAsset[asset] = cpLots
+	e.lotsByKey[lotKey(asset, source)] = cpLots
 }
 
 // Lots returns a deep copy of lots for an asset in FIFO order.
-func (e *FIFOEngine) Lots(asset string) []*BuyLot {
-	lots := e.lotsByAsset[asset]
+func (e *FIFOEngine) Lots(asset string, source string) []*BuyLot {
+	lots := e.lotsByKey[lotKey(asset, source)]
 	out := make([]*BuyLot, 0, len(lots))
 	for _, lot := range lots {
 		out = append(out, &BuyLot{
 			EntryID:     lot.EntryID,
+			Source:      lot.Source,
 			Timestamp:   lot.Timestamp,
 			QuantityRem: new(big.Rat).Set(lot.QuantityRem),
 			CostRemINRPaise: lot.CostRemINRPaise,
@@ -112,30 +123,47 @@ func (e *FIFOEngine) Lots(asset string) []*BuyLot {
 	return out
 }
 
-// Assets returns all assets currently tracked in the engine.
-func (e *FIFOEngine) Assets() []string {
-	out := make([]string, 0, len(e.lotsByAsset))
-	for a := range e.lotsByAsset {
-		out = append(out, a)
+type AssetSource struct {
+	Asset  string
+	Source string
+}
+
+// AssetSources returns all (asset, source) buckets currently tracked.
+func (e *FIFOEngine) AssetSources() []AssetSource {
+	out := make([]AssetSource, 0, len(e.lotsByKey))
+	for k := range e.lotsByKey {
+		parts := strings.SplitN(k, "\x1f", 2)
+		asset := parts[0]
+		src := ""
+		if len(parts) == 2 {
+			src = parts[1]
+		}
+		out = append(out, AssetSource{Asset: asset, Source: src})
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Asset == out[j].Asset {
+			return out[i].Source < out[j].Source
+		}
+		return out[i].Asset < out[j].Asset
+	})
 	return out
 }
 
 // Snapshot creates a deep copy of the engine state. Useful for what-if queries.
 func (e *FIFOEngine) Snapshot() *FIFOEngine {
 	cp := NewFIFOEngine()
-	for asset, lots := range e.lotsByAsset {
+	for key, lots := range e.lotsByKey {
 		cpLots := make([]*BuyLot, 0, len(lots))
 		for _, lot := range lots {
 			cpLots = append(cpLots, &BuyLot{
 				EntryID:     lot.EntryID,
+				Source:      lot.Source,
 				Timestamp:   lot.Timestamp,
 				QuantityRem: new(big.Rat).Set(lot.QuantityRem),
 				CostRemINRPaise: lot.CostRemINRPaise,
 			})
 		}
-		cp.lotsByAsset[asset] = cpLots
+		cp.lotsByKey[key] = cpLots
 	}
 	return cp
 }
@@ -189,15 +217,18 @@ func (e *FIFOEngine) ApplyEntry(entry LedgerEntry) ([]RealizedMatch, []Unmatched
 func (e *FIFOEngine) addBuy(entry LedgerEntry) {
 	lot := &BuyLot{
 		EntryID:     entry.ID,
+		Source:      entry.Source,
 		Timestamp:   entry.Timestamp,
 		QuantityRem: new(big.Rat).Set(entry.Amount),
 		CostRemINRPaise: entry.ValueINRPaise,
 	}
-	e.lotsByAsset[entry.Asset] = append(e.lotsByAsset[entry.Asset], lot)
+	k := lotKey(entry.Asset, entry.Source)
+	e.lotsByKey[k] = append(e.lotsByKey[k], lot)
 }
 
 func (e *FIFOEngine) applySell(sell LedgerEntry) ([]RealizedMatch, []UnmatchedSell, error) {
-	lots := e.lotsByAsset[sell.Asset]
+	k := lotKey(sell.Asset, sell.Source)
+	lots := e.lotsByKey[k]
 	if len(lots) == 0 {
 		unmatched := e.makeUnmatchedSell(sell, sell.Amount, sell.ValueINRPaise, sell.FeeINRPaise)
 		return nil, []UnmatchedSell{unmatched}, nil
@@ -241,7 +272,8 @@ func (e *FIFOEngine) applySell(sell LedgerEntry) ([]RealizedMatch, []UnmatchedSe
 			return nil, nil, err
 		}
 
-		profit := allocatedProceeds - allocatedCost - allocatedFee
+		// Fees are intentionally excluded from profit for 115BBH computation.
+		profit := allocatedProceeds - allocatedCost
 
 		matches = append(matches, RealizedMatch{
 			UserID: sell.UserID,
@@ -279,7 +311,7 @@ func (e *FIFOEngine) applySell(sell LedgerEntry) ([]RealizedMatch, []UnmatchedSe
 		}
 	}
 
-	e.lotsByAsset[sell.Asset] = lots
+	e.lotsByKey[k] = lots
 
 	if remainingQty.Sign() > 0 {
 		unmatched := e.makeUnmatchedSell(

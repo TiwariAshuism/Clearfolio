@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +78,35 @@ func FromParsedTrade(userID string, source string, p parser.ParsedTrade, conv Co
 		feeValueInINR = *p.FeeValueInINR
 	}
 
+	toPaise := func(v float64) (int64, error) {
+		r := new(big.Rat).SetFloat64(v)
+		if r == nil {
+			return 0, fmt.Errorf("invalid float %v", v)
+		}
+		r.Mul(r, big.NewRat(100, 1))
+		// round half up
+		n := new(big.Int).Set(r.Num())
+		d := new(big.Int).Set(r.Denom())
+		q, rem := new(big.Int).QuoRem(n, d, new(big.Int))
+		rem.Mul(rem, big.NewInt(2))
+		if rem.Cmp(d) >= 0 {
+			q.Add(q, big.NewInt(1))
+		}
+		if !q.IsInt64() {
+			return 0, fmt.Errorf("paise overflow for %v", v)
+		}
+		return q.Int64(), nil
+	}
+
+	valueINRPaise, err := toPaise(valueInINR)
+	if err != nil {
+		return model.NormalizedTransaction{}, err
+	}
+	feeValueINRPaise, err := toPaise(feeValueInINR)
+	if err != nil {
+		return model.NormalizedTransaction{}, err
+	}
+
 	return model.NormalizedTransaction{
 		ID:         id,
 		UserID:     userID,
@@ -83,14 +114,14 @@ func FromParsedTrade(userID string, source string, p parser.ParsedTrade, conv Co
 		OrderID:    strings.TrimSpace(p.OrderID),
 		TradeID:    strings.TrimSpace(p.TradeID),
 		Asset:      strings.ToUpper(p.Asset),
-		Amount:     p.Amount,
-		Price:      p.Price,
+		Amount:     strconv.FormatFloat(p.Amount, 'f', -1, 64),
+		Price:      strconv.FormatFloat(p.Price, 'f', -1, 64),
 		QuoteAsset: strings.ToUpper(strings.TrimSpace(p.QuoteAsset)),
-		ValueNative: valueNative,
-		ValueInINR: valueInINR,
-		Fee:        p.Fee,
+		ValueNative: strconv.FormatFloat(valueNative, 'f', -1, 64),
+		ValueInINRPaise: valueINRPaise,
+		Fee:        strconv.FormatFloat(p.Fee, 'f', -1, 64),
 		FeeAsset:   strings.ToUpper(p.FeeAsset),
-		FeeValueInINR: feeValueInINR,
+		FeeValueInINRPaise: feeValueINRPaise,
 		Timestamp:  p.Timestamp.UTC(),
 		Source:     source,
 	}, nil
