@@ -233,8 +233,10 @@ services:
     container_name: notification-service
     ports:
       - "8086:8086"
+      - "2122:2122"
     environment:
       - HTTP_PORT=8086
+      - METRICS_PORT=2122
       - DB_HOST=postgres
       - DB_PORT=5432
       - DB_USER=user
