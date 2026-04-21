@@ -1,0 +1,14 @@
+go 1.25.3
+
+use (
+	./api-gateway
+	./services/insights-service
+	./services/ledger-service
+	./services/notification-service
+	./services/pipeline-service
+	./services/portfolio-service
+	./services/price-service
+	./services/tax-service
+	./services/user-service
+	./shared
+)

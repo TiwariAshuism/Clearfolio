@@ -1,0 +1,285 @@
+openapi: 3.0.3
+info:
+  title: Ledger Service API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8082
+paths:
+  /api/v1/ledger/accounts:
+    get:
+      operationId: GetLedgerAccounts
+      summary: Get ledger accounts
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetLedgerAccountsResponse"
+    post:
+      operationId: CreateLedgerAccount
+      summary: Create ledger account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLedgerAccountRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateLedgerAccountResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/ledger/accounts/{account_id}:
+    get:
+      operationId: GetLedgerAccount
+      summary: Get ledger account
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetLedgerAccountResponse"
+  /api/v1/ledger/accounts/{account_id}/balance:
+    get:
+      operationId: GetLedgerAccountBalance
+      summary: Get ledger account balance
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetLedgerAccountBalanceResponse"
+  /api/v1/ledger/accounts/{account_id}/entries:
+    get:
+      operationId: GetLedgerAccountEntries
+      summary: Get ledger account entries
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetLedgerAccountEntriesResponse"
+  /api/v1/ledger/entries:
+    post:
+      operationId: CreateLedgerEntry
+      summary: Create ledger entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLedgerEntryRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateLedgerEntryResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+        - code
+        - message
+    LedgerAccount:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        name:
+          type: string
+        currency:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - user_id
+        - name
+        - currency
+        - created_at
+        - updated_at
+    LedgerEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        account_id:
+          type: string
+        amount:
+          type: number
+        idempotency_key:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - account_id
+        - amount
+        - created_at
+    GetLedgerAccountsResponse:
+      type: object
+      properties:
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerAccount"
+      required:
+        - accounts
+    GetLedgerAccountResponse:
+      type: object
+      properties:
+        account:
+          $ref: "#/components/schemas/LedgerAccount"
+      required:
+        - account
+    GetLedgerAccountBalanceResponse:
+      type: object
+      properties:
+        balance:
+          type: number
+      required:
+        - balance
+    GetLedgerAccountEntriesResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerEntry"
+      required:
+        - entries
+    CreateLedgerEntryRequest:
+      type: object
+      properties:
+        account_id:
+          type: string
+        amount:
+          type: number
+        idempotency_key:
+          type: string
+      required:
+        - account_id
+        - amount
+    CreateLedgerEntryResponse:
+      type: object
+      properties:
+        entry:
+          $ref: "#/components/schemas/LedgerEntry"
+      required:
+        - entry
+    CreateLedgerAccountRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        currency:
+          type: string
+      required:
+        - name
+        - currency
+    CreateLedgerAccountResponse:
+      type: object
+      properties:
+        account:
+          $ref: "#/components/schemas/LedgerAccount"
+      required:
+        - account

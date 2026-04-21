@@ -1,0 +1,249 @@
+{
+  "info": {
+    "_postman_id": "9c7e74d9-4f64-4b32-a8e7-3ae27d901f35",
+    "name": "crypto-app",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "USER_BASE_URL", "value": "{{USER_BASE_URL}}" },
+    { "key": "LEDGER_BASE_URL", "value": "{{LEDGER_BASE_URL}}" },
+    { "key": "PIPELINE_BASE_URL", "value": "{{PIPELINE_BASE_URL}}" },
+    { "key": "PIPELINE_UPLOAD_BASE_URL", "value": "{{PIPELINE_UPLOAD_BASE_URL}}" },
+    { "key": "JWT_TOKEN", "value": "{{JWT_TOKEN}}" }
+  ],
+  "item": [
+    {
+      "name": "user-service",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{USER_EMAIL}}\",\n  \"password\": \"{{USER_PASSWORD}}\"\n}\n"
+            },
+            "url": {
+              "raw": "{{USER_BASE_URL}}/api/v1/auth/register",
+              "host": ["{{USER_BASE_URL}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Login (saves JWT_TOKEN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json;",
+                  "try { json = pm.response.json(); } catch (e) { json = null; }",
+                  "const token = (json && (json.access_token || (json.data && json.data.access_token))) || null;",
+                  "if (token) {",
+                  "  pm.environment.set('JWT_TOKEN', token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{USER_EMAIL}}\",\n  \"password\": \"{{USER_PASSWORD}}\"\n}\n"
+            },
+            "url": {
+              "raw": "{{USER_BASE_URL}}/api/v1/auth/login",
+              "host": ["{{USER_BASE_URL}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Update Profile (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"display_name\": \"Ash\"\n}\n"
+            },
+            "url": {
+              "raw": "{{USER_BASE_URL}}/api/v1/user/profile",
+              "host": ["{{USER_BASE_URL}}"],
+              "path": ["api", "v1", "user", "profile"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pipeline-service",
+      "item": [
+        {
+          "name": "Ingest Binance Trade",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"u1\",\n  \"trade\": {\n    \"symbol\": \"BTCUSDT\",\n    \"side\": \"BUY\",\n    \"price\": \"30000\",\n    \"qty\": \"0.1\",\n    \"commission\": \"0.0005\",\n    \"commissionAsset\": \"BTC\",\n    \"order_id\": \"ord_1\",\n    \"trade_id\": \"fill_1\",\n    \"time\": 1767261600000\n  },\n  \"fee_value_in_inr\": 1000\n}\n"
+            },
+            "url": {
+              "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/binance/trade",
+              "host": ["{{PIPELINE_BASE_URL}}"],
+              "path": ["internal", "pipeline", "binance", "trade"]
+            }
+          }
+        },
+        {
+          "name": "Ingest CSV Trades (JSON CSV string)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"u1\",\n  \"csv\": \"symbol,side,price,qty,fee,fee_asset,fee_value_in_inr,order_id,trade_id,timestamp\\nBTCUSDT,BUY,30000,0.1,0.0005,BTC,1000,ord_1,fill_1,2026-01-01T10:00:00Z\\n\"\n}\n"
+            },
+            "url": {
+              "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/csv/trades",
+              "host": ["{{PIPELINE_BASE_URL}}"],
+              "path": ["internal", "pipeline", "csv", "trades"]
+            }
+          }
+        },
+        {
+          "name": "Ingest Normalized Transaction (manual)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"txn_123\",\n  \"user_id\": \"u1\",\n  \"type\": \"BUY\",\n  \"asset\": \"BTC\",\n  \"amount\": 0.1,\n  \"price\": 30000,\n  \"value_in_inr\": 3000000,\n  \"fee\": 0.0005,\n  \"fee_asset\": \"BTC\",\n  \"fee_value_in_inr\": 1000,\n  \"order_id\": \"ord_1\",\n  \"trade_id\": \"fill_1\",\n  \"timestamp\": \"2026-01-01T10:00:00Z\",\n  \"source\": \"manual\",\n  \"quote_asset\": \"USDT\",\n  \"value_native\": 3000\n}\n"
+            },
+            "url": {
+              "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/ingest",
+              "host": ["{{PIPELINE_BASE_URL}}"],
+              "path": ["internal", "pipeline", "ingest"]
+            }
+          }
+        },
+        {
+          "name": "Streaming CSV Upload (multipart/form-data)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{PIPELINE_UPLOAD_BASE_URL}}/internal/pipeline/csv/upload?user_id=u1",
+              "host": ["{{PIPELINE_UPLOAD_BASE_URL}}"],
+              "path": ["internal", "pipeline", "csv", "upload"],
+              "query": [{ "key": "user_id", "value": "u1" }]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ledger-service",
+      "item": [
+        {
+          "name": "Ingest Transaction (internal, Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"txn_123\",\n  \"type\": \"BUY\",\n  \"asset\": \"BTC\",\n  \"amount\": 0.1,\n  \"price\": 30000,\n  \"value_in_inr\": 3000000,\n  \"fee\": 0.0005,\n  \"fee_asset\": \"BTC\",\n  \"fee_value_in_inr\": 1000,\n  \"timestamp\": \"2026-01-01T10:00:00Z\"\n}\n"
+            },
+            "url": {
+              "raw": "{{LEDGER_BASE_URL}}/internal/ledger/ingest",
+              "host": ["{{LEDGER_BASE_URL}}"],
+              "path": ["internal", "ledger", "ingest"]
+            }
+          }
+        },
+        {
+          "name": "Timeline (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/timeline",
+              "host": ["{{LEDGER_BASE_URL}}"],
+              "path": ["api", "v1", "ledger", "timeline"]
+            }
+          }
+        },
+        {
+          "name": "Timeline (Bearer, range)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/timeline?from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z",
+              "host": ["{{LEDGER_BASE_URL}}"],
+              "path": ["api", "v1", "ledger", "timeline"],
+              "query": [
+                { "key": "from", "value": "2026-01-01T00:00:00Z" },
+                { "key": "to", "value": "2026-01-31T00:00:00Z" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cashflow (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/cashflow",
+              "host": ["{{LEDGER_BASE_URL}}"],
+              "path": ["api", "v1", "ledger", "cashflow"]
+            }
+          }
+        },
+        {
+          "name": "Cashflow (Bearer, range)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/cashflow?from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z",
+              "host": ["{{LEDGER_BASE_URL}}"],
+              "path": ["api", "v1", "ledger", "cashflow"],
+              "query": [
+                { "key": "from", "value": "2026-01-01T00:00:00Z" },
+                { "key": "to", "value": "2026-01-31T00:00:00Z" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Daily Summary (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/daily?day=2026-01-01",
+              "host": ["{{LEDGER_BASE_URL}}"],
+              "path": ["api", "v1", "ledger", "daily"],
+              "query": [{ "key": "day", "value": "2026-01-01" }]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+

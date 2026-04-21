@@ -1,0 +1,93 @@
+package handler
+
+import (
+	"strings"
+	"time"
+
+	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/service"
+	"gofr.dev/pkg/gofr"
+	gofrhttp "gofr.dev/pkg/gofr/http"
+)
+
+type Handler struct {
+	svc *service.Service
+}
+
+func New(svc *service.Service) *Handler {
+	return &Handler{svc: svc}
+}
+
+func (h *Handler) GetPrice(ctx *gofr.Context) (any, error) {
+	asset := ctx.PathParam("asset")
+	if asset == "" {
+		return nil, gofrhttp.ErrorMissingParam{Params: []string{"asset"}}
+	}
+
+	q, err := h.svc.GetPrice(ctx.Context, asset)
+	if err != nil {
+		return nil, gofrhttp.ErrorEntityNotFound{Name: "price", Value: strings.ToUpper(asset)}
+	}
+
+	return map[string]any{
+		"asset":     q.Asset,
+		"price":     q.Price,
+		"currency":  q.Currency,
+		"timestamp": q.Timestamp.Format(time.RFC3339Nano),
+		"source":    q.Source,
+	}, nil
+}
+
+func parseAssetsCSV(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		v := strings.ToUpper(strings.TrimSpace(p))
+		if v == "" {
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (h *Handler) GetPrices(ctx *gofr.Context) (any, error) {
+	assetsRaw := ctx.Param("assets")
+	assets := parseAssetsCSV(assetsRaw)
+	if len(assets) == 0 {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"assets"}}
+	}
+
+	m, err := h.svc.GetPrices(ctx.Context, assets)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]map[string]any, 0, len(m))
+	for _, a := range assets {
+		q, ok := m[a]
+		if !ok {
+			continue
+		}
+		out = append(out, map[string]any{
+			"asset":     q.Asset,
+			"price":     q.Price,
+			"currency":  q.Currency,
+			"timestamp": q.Timestamp.Format(time.RFC3339Nano),
+			"source":    q.Source,
+		})
+	}
+
+	return map[string]any{
+		"assets": out,
+		"count":  len(out),
+	}, nil
+}
+
+func (h *Handler) Health(ctx *gofr.Context) (any, error) {
+	return map[string]string{"status": "ok"}, nil
+}
+

@@ -1,5 +1,9 @@
 # Books Ledger Skill
 
+## Workspace alignment (crypto-app)
+- Ledger service should own its Postgres schema; emit **`ledger.updated`** (or versioned topic) via **internal/events**-style publishers; consume **`transaction.processed`** from the pipeline service.
+- Use the same scaffold: **Handler → Service → Repository**, OpenAPI + sqlc.
+
 ## Purpose
 Create a financial ledger system for crypto transactions (Books module).
 

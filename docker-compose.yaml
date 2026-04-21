@@ -1,0 +1,318 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: crypto-postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: crypto_db
+    ports:
+      - "15432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d crypto_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - crypto-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: crypto-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - crypto-network
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.2.1
+    container_name: crypto-redpanda
+    command:
+      - redpanda start
+      - --smp 1
+      - --overprovisioned
+      - --node-id 0
+      - --kafka-addr PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      - --advertise-kafka-addr PLAINTEXT://redpanda:29092,OUTSIDE://localhost:9092
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster info"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - crypto-network
+
+  user-service:
+    build:
+      context: .
+      dockerfile: services/user-service/Dockerfile
+    container_name: user-service
+    ports:
+      - "8081:8081"
+      - "2121:2121"
+    environment:
+      - HTTP_PORT=8081
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDPANDA_BROKERS=redpanda:29092
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  ledger-service:
+    build:
+      context: .
+      dockerfile: services/ledger-service/Dockerfile
+    container_name: ledger-service
+    ports:
+      - "8082:8082"
+    environment:
+      - HTTP_PORT=8082
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+      - REDPANDA_BROKERS=redpanda:29092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  pipeline-service:
+    build:
+      context: .
+      dockerfile: services/pipeline-service/Dockerfile
+    container_name: pipeline-service
+    ports:
+      - "8083:8083"
+      - "8084:8084"
+    environment:
+      - HTTP_PORT=8083
+      - UPLOAD_PORT=8084
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - DB_MAX_CONNS=50
+      - DB_MIN_CONNS=5
+      - REDPANDA_BROKERS=redpanda:29092
+      # Optional: provide crypto->INR conversion for fee assets like BTC/BNB.
+      # Example:
+      # - ASSET_INR_RATES_JSON={"BTC":6500000,"BNB":50000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  insights-service:
+    build:
+      context: .
+      dockerfile: services/insights-service/Dockerfile
+    container_name: insights-service
+    ports:
+      - "8085:8085"
+    environment:
+      - HTTP_PORT=8085
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDPANDA_BROKERS=redpanda:29092
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+      - INSIGHT_MAX_PER_DAY=3
+      - INSIGHT_COOLDOWN=24h
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  portfolio-service:
+    build:
+      context: .
+      dockerfile: services/portfolio-service/Dockerfile
+    container_name: portfolio-service
+    ports:
+      - "8088:8088"
+    environment:
+      - HTTP_PORT=8088
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDPANDA_BROKERS=redpanda:29092
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+      # Example: {"BTC":6500000,"ETH":320000}
+      - ASSET_INR_RATES_JSON={}
+      - SNAPSHOT_INTERVAL=5m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  tax-service:
+    build:
+      context: .
+      dockerfile: services/tax-service/Dockerfile
+    container_name: tax-service
+    ports:
+      - "8087:8087"
+    environment:
+      - HTTP_PORT=8087
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - REDPANDA_BROKERS=redpanda:29092
+      - CONSUMER_GROUP=tax-service
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    container_name: notification-service
+    ports:
+      - "8086:8086"
+    environment:
+      - HTTP_PORT=8086
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=crypto_db
+      - KAFKA_BROKERS=redpanda:29092
+      - CONSUMER_GROUP=notification-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  price-service:
+    build:
+      context: .
+      dockerfile: services/price-service/Dockerfile
+    container_name: price-service
+    ports:
+      - "8089:8089"
+    environment:
+      - HTTP_PORT=8089
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - PRICE_TTL=10s
+      - TOP_ASSETS=BTC,ETH,SOL,BNB,XRP
+      - TOP_REFRESH_INTERVAL=5s
+      - OTHER_ASSETS=
+      - OTHER_REFRESH_INTERVAL=30s
+      - BINANCE_BASE_URL=https://api.binance.com
+      - COINGECKO_BASE_URL=https://api.coingecko.com/api/v3
+      # Optional: set for higher rate limits / reliability.
+      # - COINGECKO_API_KEY=...
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - crypto-network
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - USER_SERVICE_URL=http://user-service:8081
+    depends_on:
+      - user-service
+    networks:
+      - crypto-network
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: crypto-prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - crypto-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: crypto-grafana
+    ports:
+      - "3000:3000"
+    networks:
+      - crypto-network
+    depends_on:
+      - prometheus
+
+networks:
+  crypto-network:
+    driver: bridge
+
+volumes:
+  postgres_data:

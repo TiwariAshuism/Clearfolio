@@ -1,5 +1,9 @@
 # Tax Engine Skill
 
+## Workspace alignment (crypto-app)
+- Future `tax-service` should mirror **user-service** patterns: GoFr, OpenAPI-generated DTOs, sqlc repositories, events for `tax.calculated` (protobuf + broker).
+- Keep tax rules in **service** layer; handlers stay thin.
+
 ## Purpose
 Calculate crypto taxes (India-focused MVP).
 

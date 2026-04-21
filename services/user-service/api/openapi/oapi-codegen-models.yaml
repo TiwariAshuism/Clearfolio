@@ -1,0 +1,5 @@
+# Generates request/response models from user-service.yaml (single HTTP contract).
+package: dto
+output: ../dto/types_gen.go
+generate:
+  models: true

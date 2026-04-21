@@ -1,0 +1,40 @@
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Build outputs
+bin/
+dist/
+build/
+*.out
+
+# Go
+**/tmp/
+**/vendor/
+**/coverage.out
+**/cover.out
+**/*.test
+coverage/
+
+# Logs
+logs/
+*.log
+
+# Docker / compose local overrides
+docker-compose.override.yml
+
+# Runtime / cache
+.tmp/
+.cache/
+.fetch-client/
+
+# Generated graphify / analysis artifacts
+graphify-out/

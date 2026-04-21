@@ -1,0 +1,58 @@
+package middleware
+
+import (
+	"context"
+	"time"
+
+	"github.com/ashutoshkumar/crypto-app/services/user-service/api/dto"
+	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/service"
+	"github.com/go-kit/log"
+)
+
+type loggingMiddleware struct {
+	logger log.Logger
+	next   service.UserService
+}
+
+func LoggingMiddleware(logger log.Logger) func(service.UserService) service.UserService {
+	return func(next service.UserService) service.UserService {
+		return &loggingMiddleware{logger, next}
+	}
+}
+
+func (mw loggingMiddleware) Register(ctx context.Context, req dto.RegisterRequest) (err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "Register",
+			"email", string(req.Email),
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.Register(ctx, req)
+}
+
+func (mw loggingMiddleware) Login(ctx context.Context, req dto.LoginRequest) (resp *dto.AuthResponse, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "Login",
+			"email", string(req.Email),
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.Login(ctx, req)
+}
+
+func (mw loggingMiddleware) UpdateProfile(ctx context.Context, userID uint64, req dto.UpdateProfileRequest) (err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "UpdateProfile",
+			"user_id", userID,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+
+	return mw.next.UpdateProfile(ctx, userID, req)
+}

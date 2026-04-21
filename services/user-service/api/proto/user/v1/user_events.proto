@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package user.v1;
+
+option go_package = "github.com/ashutoshkumar/crypto-app/services/user-service/internal/gen/proto/user/v1;userv1";
+
+message UserRegisteredEvent {
+  uint64 user_id = 1;
+  string email = 2;
+  int64 created_at_unix = 3;
+}
+
+message UserLoggedInEvent {
+  uint64 user_id = 1;
+  int64 logged_in_at_unix = 2;
+}
+
+message UserProfileUpdatedEvent {
+  uint64 user_id = 1;
+  string display_name = 2;
+  int64 updated_at_unix = 3;
+}

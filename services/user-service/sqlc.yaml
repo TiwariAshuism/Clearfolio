@@ -1,0 +1,13 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "internal/repository/sqlc/schema.sql"
+    queries: "internal/repository/sqlc/query/users.sql"
+    gen:
+      go:
+        package: "usersql"
+        out: "internal/repository/usersql"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_db_tags: true
+        emit_empty_slices: true
