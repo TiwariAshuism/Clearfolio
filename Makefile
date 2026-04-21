@@ -32,7 +32,11 @@ infra-setup:
 
 .PHONY: migrate
 migrate:
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/migrate.ps1
+else
 	bash scripts/migrate.sh
+endif
 
 .PHONY: codegen
 codegen:
