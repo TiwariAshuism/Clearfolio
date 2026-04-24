@@ -432,6 +432,34 @@ func (h *TaxHandler) ListRealized(ctx *gofr.Context) (interface{}, error) {
 	return map[string]any{"items": rows}, nil
 }
 
+func (h *TaxHandler) RawRecords(ctx *gofr.Context) (interface{}, error) {
+	userID, err := h.requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	referenceID := strings.TrimSpace(ctx.Param("reference_id"))
+	source := strings.TrimSpace(ctx.Param("source"))
+
+	limitRaw := ctx.Param("limit")
+	limit := 100
+	if limitRaw != "" {
+		_, _ = fmt.Sscanf(limitRaw, "%d", &limit)
+	}
+
+	rows, err := h.repo.ListRawRecords(ctx, repository.RawRecordFilter{
+		UserID:       userID,
+		ReferenceID:  referenceID,
+		Source:       source,
+		Limit:        limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"items": rows}, nil
+}
+
 type importTDSRequest struct {
 	Items []struct {
 		SellEntryID string     `json:"sell_entry_id"`

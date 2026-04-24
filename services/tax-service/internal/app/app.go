@@ -100,6 +100,7 @@ func Run() error {
 	app.GET("/api/v1/tax/unmatched", h.ListUnmatched)
 	app.GET("/api/v1/tax/reports/schedule-vda", h.ScheduleVDA)
 	app.GET("/api/v1/tax/income-events", h.IncomeEvents)
+	app.GET("/api/v1/tax/raw-records", h.RawRecords)
 
 	// Healthcheck endpoint.
 	app.GET("/api/v1/tax/health", func(c *gofr.Context) (interface{}, error) {
