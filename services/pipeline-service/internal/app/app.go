@@ -72,6 +72,10 @@ func Run() error {
 	app.POST("/internal/pipeline/binance/trade", ingestHandler.IngestBinanceTrade)
 	app.POST("/internal/pipeline/csv/trades", ingestHandler.IngestCSV)
 	app.POST("/internal/pipeline/ingest", manualHandler.IngestNormalized)
+	app.GET("/api/v1/pipeline/health", func(c *gofr.Context) (any, error) {
+		_ = json.NewEncoder(os.Stdout)
+		return map[string]string{"status": "ok"}, nil
+	})
 
 	slogJSON.Info("pipeline-service started", "http_port", cfg.HTTPPort)
 	app.Run()

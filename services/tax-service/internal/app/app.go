@@ -53,6 +53,8 @@ func Run() error {
 	tdsPolicy := rules.DefaultTDSPolicy()
 	tdsPolicy.Mode = rules.TDSPolicyMode(cfg.TDSMode)
 	tdsPolicy.BuyerCategory = rules.BuyerCategory(cfg.TDSBuyerCategory)
+	tdsPolicy.ThresholdSpecifiedPaise = cfg.TDSThresholdSpecifiedPaise
+	tdsPolicy.ThresholdOtherPaise = cfg.TDSThresholdOtherPaise
 	ruleEngine := rules.NewIndiaVDARules(tdsPolicy)
 	insightEngine := insights.NewEngine(repo, insights.EngineConfig{
 		MinInterval: 5 * time.Minute,
@@ -60,6 +62,8 @@ func Run() error {
 	})
 
 	h := handler.NewTaxHandler(repo, ruleEngine)
+	h.ScheduleVDAIncludeLossRows = cfg.ScheduleVDAIncludeLossRows
+	h.DeductSellFee = cfg.DeductSellFee
 
 	// Kafka consumer (optional).
 	brokers := consumer.ParseBrokers(cfg.RedpandaBrokers)
@@ -73,6 +77,7 @@ func Run() error {
 		c := consumer.NewLedgerUpdatedConsumer(consumer.LedgerUpdatedConsumerConfig{
 			Brokers: brokers,
 			GroupID: cfg.ConsumerGroup,
+			DeductSellFee: cfg.DeductSellFee,
 		}, repo, ruleEngine, insightEngine, pub, log)
 		go c.Run(context.Background())
 	}
@@ -85,6 +90,7 @@ func Run() error {
 
 	// Internal admin endpoints.
 	app.POST("/internal/tax/recompute", h.RecomputeUser)
+	app.POST("/internal/tax/tds/import", h.ImportTDS)
 
 	// Public API endpoints.
 	app.GET("/api/v1/tax/summary/yearly", h.YearlySummary)
@@ -94,6 +100,7 @@ func Run() error {
 	app.GET("/api/v1/tax/unmatched", h.ListUnmatched)
 	app.GET("/api/v1/tax/reports/schedule-vda", h.ScheduleVDA)
 	app.GET("/api/v1/tax/income-events", h.IncomeEvents)
+	app.GET("/api/v1/tax/raw-records", h.RawRecords)
 
 	// Healthcheck endpoint.
 	app.GET("/api/v1/tax/health", func(c *gofr.Context) (interface{}, error) {

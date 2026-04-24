@@ -4,7 +4,6 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -15,11 +14,11 @@ import (
 type CSVTradeRow struct {
 	Symbol    string
 	Side      string
-	Price     float64
-	Qty       float64
-	Fee       float64
+	Price     string
+	Qty       string
+	Fee       string
 	FeeAsset  string
-	FeeValueInINR *float64
+	FeeValueInINR *string
 	OrderID   string
 	TradeID   string
 	Timestamp time.Time
@@ -62,16 +61,16 @@ func ParseTradesCSV(r io.Reader) ([]CSVTradeRow, error) {
 			return strings.TrimSpace(rec[idx[key]])
 		}
 
-		price, err := strconv.ParseFloat(get("price"), 64)
-		if err != nil || price <= 0 {
+		price := get("price")
+		if !isPositiveDecimal(price) {
 			return nil, ErrInvalidCSV
 		}
-		qty, err := strconv.ParseFloat(get("qty"), 64)
-		if err != nil || qty <= 0 {
+		qty := get("qty")
+		if !isPositiveDecimal(qty) {
 			return nil, ErrInvalidCSV
 		}
-		fee, err := strconv.ParseFloat(get("fee"), 64)
-		if err != nil || fee < 0 {
+		fee := get("fee")
+		if !isNonNegativeDecimal(fee) {
 			return nil, ErrInvalidCSV
 		}
 
@@ -84,15 +83,14 @@ func ParseTradesCSV(r io.Reader) ([]CSVTradeRow, error) {
 		if i, ok := idx["fee_asset"]; ok {
 			feeAsset = strings.ToUpper(strings.TrimSpace(rec[i]))
 		}
-		var feeValueInINR *float64
+		var feeValueInINR *string
 		if i, ok := idx["fee_value_in_inr"]; ok {
 			raw := strings.TrimSpace(rec[i])
 			if raw != "" {
-				v, err := strconv.ParseFloat(raw, 64)
-				if err != nil || v <= 0 {
+				if !isPositiveDecimal(raw) {
 					return nil, ErrInvalidCSV
 				}
-				feeValueInINR = &v
+				feeValueInINR = &raw
 			}
 		}
 
@@ -119,5 +117,47 @@ func ParseTradesCSV(r io.Reader) ([]CSVTradeRow, error) {
 	}
 
 	return out, nil
+}
+
+func isPositiveDecimal(s string) bool {
+	return parseDecimalSign(s) > 0
+}
+
+func isNonNegativeDecimal(s string) bool {
+	return parseDecimalSign(s) >= 0
+}
+
+func parseDecimalSign(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return -1
+	}
+	dotSeen := false
+	nonZeroDigit := false
+	for i, r := range s {
+		if r == '-' {
+			if i != 0 {
+				return -1
+			}
+			return -1
+		}
+		if r == '.' {
+			if dotSeen {
+				return -1
+			}
+			dotSeen = true
+			continue
+		}
+		if r < '0' || r > '9' {
+			return -1
+		}
+		if r != '0' {
+			nonZeroDigit = true
+		}
+	}
+	if nonZeroDigit {
+		return 1
+	}
+	return 0
 }
 

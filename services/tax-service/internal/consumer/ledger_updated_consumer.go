@@ -24,6 +24,9 @@ const (
 type LedgerUpdatedConsumerConfig struct {
 	Brokers []string
 	GroupID string
+
+	// DeductSellFee controls FIFO profit computation policy.
+	DeductSellFee bool
 }
 
 // LedgerUpdatedPayload is the contract tax-service expects from ledger-service.
@@ -40,6 +43,7 @@ type LedgerUpdatedPayload struct {
 	UserID    string    `json:"user_id"`
 	Type      string    `json:"type,omitempty"`
 	EntryType string    `json:"entry_type,omitempty"`
+	TransactionType string `json:"transaction_type,omitempty"`
 	Asset     string    `json:"asset"`
 	Amount    string    `json:"amount"` // decimal string
 
@@ -62,6 +66,17 @@ type LedgerUpdatedConsumer struct {
 	insights *insights.Engine
 	pub     Publisher
 	r       *kafka.Reader
+
+	deductSellFee bool
+}
+
+func isIncomeEventType(kind string) bool {
+	switch kind {
+	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
+		return true
+	default:
+		return false
+	}
 }
 
 func NewLedgerUpdatedConsumer(
@@ -94,6 +109,7 @@ func NewLedgerUpdatedConsumer(
 		insights: insightEngine,
 		pub:      pub,
 		r:        rd,
+		deductSellFee: cfg.DeductSellFee,
 	}
 }
 
@@ -165,9 +181,9 @@ func (c *LedgerUpdatedConsumer) processMessage(
 		return dbtx.Commit(ctx)
 	}
 
-	// Income events (slab-rate bucket): store separately and do not apply FIFO.
-	switch p.Type {
-	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
+	// Income events (slab-rate bucket): store separately and also create
+	// inventory lots so later sales have a cost basis.
+	if isIncomeEventType(p.Type) {
 		valuePaise := int64(0)
 		if p.ValueINRPaise != nil {
 			valuePaise = *p.ValueINRPaise
@@ -202,41 +218,18 @@ func (c *LedgerUpdatedConsumer) processMessage(
 			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 			return dbtx.Commit(ctx)
 		}
-
-		_ = c.repo.InboxMarkProcessed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset)
-		return dbtx.Commit(ctx)
 	}
 
-	entry, err := payloadToLedgerEntry(p)
-	if err != nil {
-		_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
-		return dbtx.Commit(ctx)
-	}
-
-	// Ignore standalone FEE entries in incremental mode. Fees should be provided
-	// attached to BUY/SELL or handled via periodic recompute.
-	if entry.Type == calculator.LedgerEntryFee {
-		_ = c.repo.InboxMarkProcessed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset)
-		return dbtx.Commit(ctx)
-	}
-
-	isTaxable := true
-	switch p.Type {
-	case "DEPOSIT", "WITHDRAWAL":
-		isTaxable = false
-	case "TRANSFER":
-		// Transfer moves lots from source -> counterparty.
-		from := p.Source
-		to := p.Counterparty
-		if to == "" {
-			to = ""
-		}
-
+	if p.Type == "TRANSFER" {
 		entry, err := payloadToLedgerEntry(p)
 		if err != nil {
 			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 			return dbtx.Commit(ctx)
 		}
+
+		// Transfer moves lots from source -> counterparty.
+		from := p.Source
+		to := p.Counterparty
 		entry.Type = calculator.LedgerEntrySell
 		entry.Source = from
 		entry.ValueINRPaise = 0
@@ -248,7 +241,7 @@ func (c *LedgerUpdatedConsumer) processMessage(
 			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 			return dbtx.Commit(ctx)
 		}
-		engineFrom := calculator.NewFIFOEngine()
+		engineFrom := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{DeductSellFee: c.deductSellFee})
 		engineFrom.SetLots(entry.Asset, from, openLotRowsToLots(openLotsFrom))
 		matches, unmatched, err := engineFrom.ApplyEntry(entry)
 		if err != nil {
@@ -271,7 +264,7 @@ func (c *LedgerUpdatedConsumer) processMessage(
 			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 			return dbtx.Commit(ctx)
 		}
-		engineTo := calculator.NewFIFOEngine()
+		engineTo := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{DeductSellFee: c.deductSellFee})
 		engineTo.SetLots(entry.Asset, to, openLotRowsToLots(openLotsTo))
 
 		for i, m := range matches {
@@ -297,7 +290,38 @@ func (c *LedgerUpdatedConsumer) processMessage(
 		return dbtx.Commit(ctx)
 	}
 
-	if err := applyIncremental(ctx, dbtx, c.repo, c.rules, c.insights, c.pub, entry, isTaxable); err != nil {
+	entry, err := payloadToLedgerEntry(p)
+	if err != nil {
+		_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
+		return dbtx.Commit(ctx)
+	}
+
+	// Ignore standalone FEE entries in incremental mode. Fees should be provided
+	// attached to BUY/SELL or handled via periodic recompute.
+	if entry.Type == calculator.LedgerEntryFee {
+		_ = c.repo.InboxMarkProcessed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset)
+		return dbtx.Commit(ctx)
+	}
+
+	eventType := p.TransactionType
+	if eventType == "" {
+		eventType = p.Type
+	}
+	isTaxable := true
+	switch eventType {
+	case "DEPOSIT", "WITHDRAWAL":
+		isTaxable = false
+	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
+		isTaxable = false
+	case "GIFT":
+		isTaxable = false
+	case "SWAP":
+		isTaxable = entry.Type == calculator.LedgerEntrySell
+	case "SPEND":
+		isTaxable = true
+	}
+
+	if err := applyIncremental(ctx, dbtx, c.repo, c.rules, c.insights, c.pub, entry, isTaxable, c.deductSellFee); err != nil {
 		_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 		return dbtx.Commit(ctx)
 	}
@@ -322,7 +346,10 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 		return calculator.LedgerEntry{}, fmt.Errorf("invalid amount %q", p.Amount)
 	}
 
-	kind := p.Type
+	kind := p.TransactionType
+	if kind == "" {
+		kind = p.Type
+	}
 	if kind == "" {
 		switch p.EntryType {
 		case "INFLOW":
@@ -352,14 +379,34 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 
 	var typ calculator.LedgerEntryType
 	switch kind {
-	case "BUY":
+	case "BUY", "DEPOSIT":
 		typ = calculator.LedgerEntryBuy
-	case "SELL":
+	case "SELL", "WITHDRAWAL", "SPEND":
 		typ = calculator.LedgerEntrySell
+	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
+		typ = calculator.LedgerEntryBuy
+	case "TRANSFER":
+		typ = calculator.LedgerEntrySell
+	case "SWAP", "GIFT":
+		switch p.EntryType {
+		case "INFLOW":
+			typ = calculator.LedgerEntryBuy
+		case "OUTFLOW":
+			typ = calculator.LedgerEntrySell
+		default:
+			return calculator.LedgerEntry{}, fmt.Errorf("%s requires entry_type INFLOW or OUTFLOW", kind)
+		}
 	case "FEE":
 		typ = calculator.LedgerEntryFee
 	default:
 		return calculator.LedgerEntry{}, fmt.Errorf("unknown kind %q", kind)
+	}
+
+	// Policy: BUY-side fees are treated as acquisition costs and included in
+	// cost basis for 115BBH gain computation. SELL-side fees are tracked for
+	// audit but are not deducted from profit.
+	if typ == calculator.LedgerEntryBuy && feePaise > 0 {
+		valuePaise += feePaise
 	}
 
 	return calculator.LedgerEntry{

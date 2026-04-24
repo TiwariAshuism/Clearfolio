@@ -23,6 +23,7 @@ func UserIDFromContext(ctx context.Context) (uint64, bool) {
 
 var protectedPrefixes = []string{
 	"/api/v1/ledger",
+	"/api/v1/books",
 	"/internal/ledger",
 }
 

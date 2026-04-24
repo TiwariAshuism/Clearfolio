@@ -9,29 +9,46 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func proxyFromEnv(envKey string, fallback string) (*url.URL, *httputil.ReverseProxy, error) {
+	upstream := os.Getenv(envKey)
+	if upstream == "" {
+		upstream = fallback
+	}
+	targetURL, err := url.Parse(upstream)
+	if err != nil {
+		return nil, nil, err
+	}
+	return targetURL, httputil.NewSingleHostReverseProxy(targetURL), nil
+}
+
 func Run() error {
 	router := gin.Default()
 
-	upstream := os.Getenv("USER_SERVICE_URL")
-	if upstream == "" {
-		upstream = "http://localhost:8081"
+	userServiceURL, userProxy, err := proxyFromEnv("USER_SERVICE_URL", "http://localhost:8081")
+	if err != nil {
+		return err
 	}
-
-	userServiceURL, err := url.Parse(upstream)
+	ledgerServiceURL, ledgerProxy, err := proxyFromEnv("LEDGER_SERVICE_URL", "http://localhost:8082")
 	if err != nil {
 		return err
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(userServiceURL)
-
 	router.Any("/api/v1/auth/*path", func(c *gin.Context) {
-		proxy.ServeHTTP(c.Writer, c.Request)
+		userProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
 	router.Any("/api/v1/user/*path", func(c *gin.Context) {
-		proxy.ServeHTTP(c.Writer, c.Request)
+		userProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
-	log.Println("API Gateway listening on :8080, upstream:", userServiceURL.String())
+	router.Any("/api/v1/books/*path", func(c *gin.Context) {
+		ledgerProxy.ServeHTTP(c.Writer, c.Request)
+	})
+
+	router.Any("/api/v1/ledger/*path", func(c *gin.Context) {
+		ledgerProxy.ServeHTTP(c.Writer, c.Request)
+	})
+
+	log.Println("API Gateway listening on :8080, user upstream:", userServiceURL.String(), "ledger upstream:", ledgerServiceURL.String())
 	return router.Run(":8080")
 }

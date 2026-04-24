@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -198,6 +199,64 @@ func (r *TaxRepository) ListIncomeEventsInRange(
 			return nil, err
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+type RawRecordFilter struct {
+	UserID      string
+	ReferenceID string
+	Source      string
+	Limit       int
+}
+
+type RawRecordRow struct {
+	ReferenceID string          `json:"reference_id"`
+	Source      string          `json:"source"`
+	Payload     json.RawMessage `json:"payload"`
+	ReceivedAt  time.Time       `json:"received_at"`
+}
+
+func (r *TaxRepository) ListRawRecords(ctx context.Context, f RawRecordFilter) ([]RawRecordRow, error) {
+	if f.Limit <= 0 || f.Limit > 500 {
+		f.Limit = 100
+	}
+
+	args := []any{f.UserID}
+	where := "user_id = $1"
+
+	if f.ReferenceID != "" {
+		args = append(args, f.ReferenceID)
+		where += fmt.Sprintf(" AND reference_id = $%d", len(args))
+	}
+	if f.Source != "" {
+		args = append(args, f.Source)
+		where += fmt.Sprintf(" AND source = $%d", len(args))
+	}
+
+	args = append(args, f.Limit)
+	limitArg := len(args)
+
+	rows, err := r.pool.Query(ctx, fmt.Sprintf(`
+		SELECT reference_id, source, payload, received_at
+		FROM pipeline_raw_records
+		WHERE %s
+		ORDER BY received_at DESC, reference_id DESC
+		LIMIT $%d
+	`, where, limitArg), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]RawRecordRow, 0)
+	for rows.Next() {
+		var rr RawRecordRow
+		if err := rows.Scan(&rr.ReferenceID, &rr.Source, &rr.Payload, &rr.ReceivedAt); err != nil {
+			return nil, err
+		}
+		rr.ReceivedAt = rr.ReceivedAt.UTC()
+		out = append(out, rr)
 	}
 	return out, rows.Err()
 }
@@ -689,10 +748,13 @@ type LedgerTrade struct {
 	EntryID      string
 	UserID       string
 	Asset        string
+	TransactionType string
 	Kind         string // "BUY" or "SELL"
 	IsTaxable    bool
 	Source       string
 	Counterparty string
+	OrderID      string
+	TradeID      string
 	QtyText      string
 	ValueINRText string
 	FeeINRText   string
@@ -711,15 +773,7 @@ type LedgerTrade struct {
 //   are ignored by excluding groups that have both directions.
 func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]LedgerTrade, error) {
 	rows, err := r.pool.Query(ctx, `
-		WITH fee_by_group AS (
-			SELECT user_id,
-			       group_id,
-			       COALESCE(SUM(value_in_inr), 0)::text AS fee_in_inr
-			FROM ledger_entries
-			WHERE user_id = $1 AND entry_type = 'FEE'
-			GROUP BY user_id, group_id
-		),
-		group_flags AS (
+		WITH group_flags AS (
 			SELECT user_id,
 			       group_id,
 			       BOOL_OR(asset = 'INR') AS has_inr,
@@ -728,32 +782,82 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			FROM ledger_entries
 			WHERE user_id = $1
 			GROUP BY user_id, group_id
+		),
+		classified AS (
+			SELECT le.reference_id AS entry_id,
+			       le.user_id,
+			       le.asset,
+			       le.entry_type,
+			       COALESCE(le.metadata->>'transaction_type', CASE
+			           WHEN gf.has_inr = true AND le.entry_type = 'INFLOW' THEN 'BUY'
+			           WHEN gf.has_inr = true AND le.entry_type = 'OUTFLOW' THEN 'SELL'
+			           WHEN gf.has_inr = false AND gf.has_outflow = false AND le.entry_type = 'INFLOW' THEN 'DEPOSIT'
+			           WHEN gf.has_inr = false AND gf.has_inflow = false AND le.entry_type = 'OUTFLOW' THEN 'WITHDRAWAL'
+			           ELSE le.entry_type
+			       END) AS transaction_type,
+			       CASE
+			         WHEN COALESCE(le.metadata->>'transaction_type', '') IN ('SWAP', 'GIFT')
+			           THEN CASE
+			             WHEN le.entry_type = 'INFLOW' THEN 'BUY'
+			             WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
+			           END
+			         WHEN COALESCE(le.metadata->>'transaction_type', '') = 'SPEND' THEN 'SELL'
+			         WHEN le.entry_type = 'INFLOW' THEN 'BUY'
+			         WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
+			       END AS kind,
+			       CASE
+			         WHEN COALESCE(le.metadata->>'transaction_type', CASE
+			           WHEN gf.has_inr = true AND le.entry_type = 'INFLOW' THEN 'BUY'
+			           WHEN gf.has_inr = true AND le.entry_type = 'OUTFLOW' THEN 'SELL'
+			           WHEN gf.has_inr = false AND gf.has_outflow = false AND le.entry_type = 'INFLOW' THEN 'DEPOSIT'
+			           WHEN gf.has_inr = false AND gf.has_inflow = false AND le.entry_type = 'OUTFLOW' THEN 'WITHDRAWAL'
+			           ELSE le.entry_type
+			         END) IN ('SELL', 'SPEND')
+			           THEN TRUE
+			         WHEN COALESCE(le.metadata->>'transaction_type', '') = 'SWAP' AND le.entry_type = 'OUTFLOW'
+			           THEN TRUE
+			         ELSE FALSE
+			       END AS is_taxable,
+			       COALESCE(le.source, '') AS source,
+			       COALESCE(le.counterparty, '') AS counterparty,
+			       COALESCE(le.metadata->>'order_id', '') AS order_id,
+			       COALESCE(le.metadata->>'trade_id', '') AS trade_id,
+			       le.amount::text AS qty,
+			       COALESCE(le.value_in_inr, 0)::text AS value_in_inr,
+			       '0' AS fee_in_inr,
+			       le.occurred_at,
+			       gf.has_inr,
+			       gf.has_inflow,
+			       gf.has_outflow
+			FROM ledger_entries le
+			JOIN group_flags gf
+			  ON gf.user_id = le.user_id AND gf.group_id = le.group_id
+			WHERE le.user_id = $1
+			  AND le.asset <> 'INR'
+			  AND le.entry_type IN ('INFLOW', 'OUTFLOW')
 		)
-		SELECT le.reference_id AS entry_id,
-		       le.user_id,
-		       le.asset,
-		       CASE
-		         WHEN le.entry_type = 'INFLOW' THEN 'BUY'
-		         WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
-		       END AS kind,
-		       gf.has_inr AS is_taxable,
-		       COALESCE(le.source, '') AS source,
-		       COALESCE(le.counterparty, '') AS counterparty,
-		       le.amount::text AS qty,
-		       COALESCE(le.value_in_inr, 0)::text AS value_in_inr,
-		       COALESCE(fg.fee_in_inr, '0') AS fee_in_inr,
-		       le.occurred_at
-		FROM ledger_entries le
-		JOIN group_flags gf
-		  ON gf.user_id = le.user_id AND gf.group_id = le.group_id
-		LEFT JOIN fee_by_group fg
-		  ON fg.user_id = le.user_id AND fg.group_id = le.group_id
-		WHERE le.user_id = $1
-		  AND le.asset <> 'INR'
-		  AND le.entry_type IN ('INFLOW', 'OUTFLOW')
-		  -- Exclude internal transfer groups (no INR, but both directions present).
-		  AND NOT (gf.has_inr = false AND gf.has_inflow = true AND gf.has_outflow = true)
-		ORDER BY le.occurred_at ASC, le.reference_id ASC
+		SELECT entry_id,
+		       user_id,
+		       asset,
+		       transaction_type,
+		       kind,
+		       is_taxable,
+		       source,
+		       counterparty,
+		       order_id,
+		       trade_id,
+		       qty,
+		       value_in_inr,
+		       fee_in_inr,
+		       occurred_at
+		FROM classified
+		WHERE NOT (
+			has_inr = false
+			AND has_inflow = true
+			AND has_outflow = true
+			AND transaction_type NOT IN ('SWAP', 'GIFT')
+		)
+		ORDER BY occurred_at ASC, entry_id ASC
 	`, userID)
 	if err != nil {
 		return nil, err
@@ -767,10 +871,13 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			&t.EntryID,
 			&t.UserID,
 			&t.Asset,
+			&t.TransactionType,
 			&t.Kind,
 			&t.IsTaxable,
 			&t.Source,
 			&t.Counterparty,
+			&t.OrderID,
+			&t.TradeID,
 			&t.QtyText,
 			&t.ValueINRText,
 			&t.FeeINRText,
@@ -789,6 +896,7 @@ func (r *TaxRepository) DeleteUserTaxState(ctx context.Context, tx pgx.Tx, userI
 		`DELETE FROM realized_gains WHERE user_id = $1`,
 		`DELETE FROM tax_open_lots WHERE user_id = $1`,
 		`DELETE FROM tax_summary WHERE user_id = $1`,
+		`DELETE FROM tax_income_events WHERE user_id = $1`,
 		`DELETE FROM tax_insights WHERE user_id = $1`,
 		`DELETE FROM tax_unmatched_sells WHERE user_id = $1`,
 		`DELETE FROM tax_insight_state WHERE user_id = $1`,
@@ -931,8 +1039,50 @@ type RealizedRow struct {
 	ProfitPaise    int64
 	TaxPaise       int64
 	TDSPaise       int64
+	ActualTDSPaise *int64
 	SellOccurredAt time.Time
 	BuyOccurredAt  time.Time
+
+	SellSource          string
+	BuySource           string
+	SellCounterparty    string
+	BuyCounterparty     string
+	SellGroupID         string
+	BuyGroupID          string
+	SellOrderID         string
+	BuyOrderID          string
+	SellTradeID         string
+	BuyTradeID          string
+	SellTransactionType string
+	BuyTransactionType  string
+}
+
+type ScheduleVDARow struct {
+	Asset           string
+	SellEntryID     string
+	BuyEntryID      string
+	MatchedQtyText  string
+	ProceedsPaise   int64
+	CostPaise       int64
+	FeePaise        int64
+	ProfitPaise     int64
+	TaxPaise        int64
+	TDSPaise        int64
+	ActualTDSPaise  *int64
+	SellOccurredAt  time.Time
+	BuyOccurredAt   time.Time
+	SellSource      string
+	BuySource       string
+	SellCounterparty string
+	BuyCounterparty  string
+	SellGroupID     string
+	BuyGroupID      string
+	SellOrderID     string
+	BuyOrderID      string
+	SellTradeID     string
+	BuyTradeID      string
+	SellTransactionType string
+	BuyTransactionType  string
 }
 
 func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit int) ([]RealizedRow, error) {
@@ -950,8 +1100,21 @@ func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit i
 		       profit_paise,
 		       tax_paise,
 		       tds_paise,
+		       (SELECT MAX(t.tds_paise) FROM tax_tds_deductions t WHERE t.user_id = realized_gains.user_id AND t.sell_entry_id = realized_gains.sell_entry_id) AS actual_tds_paise,
 		       sell_occurred_at,
-		       buy_occurred_at
+		       buy_occurred_at,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_source,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_source,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_counterparty,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_counterparty,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_group_id,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_group_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_transaction_type,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_transaction_type
 		FROM realized_gains
 		WHERE user_id = $1
 		ORDER BY sell_occurred_at DESC, sell_entry_id DESC
@@ -976,8 +1139,21 @@ func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit i
 			&rr.ProfitPaise,
 			&rr.TaxPaise,
 			&rr.TDSPaise,
+			&rr.ActualTDSPaise,
 			&rr.SellOccurredAt,
 			&rr.BuyOccurredAt,
+			&rr.SellSource,
+			&rr.BuySource,
+			&rr.SellCounterparty,
+			&rr.BuyCounterparty,
+			&rr.SellGroupID,
+			&rr.BuyGroupID,
+			&rr.SellOrderID,
+			&rr.BuyOrderID,
+			&rr.SellTradeID,
+			&rr.BuyTradeID,
+			&rr.SellTransactionType,
+			&rr.BuyTransactionType,
 		); err != nil {
 			return nil, err
 		}
@@ -1007,8 +1183,21 @@ func (r *TaxRepository) ListRealizedInRange(
 		       profit_paise,
 		       tax_paise,
 		       tds_paise,
+		       (SELECT MAX(t.tds_paise) FROM tax_tds_deductions t WHERE t.user_id = realized_gains.user_id AND t.sell_entry_id = realized_gains.sell_entry_id) AS actual_tds_paise,
 		       sell_occurred_at,
-		       buy_occurred_at
+		       buy_occurred_at,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_source,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_source,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_counterparty,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_counterparty,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_group_id,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_group_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.sell_entry_id), '') AS sell_transaction_type,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = realized_gains.user_id AND le.reference_id = realized_gains.buy_entry_id), '') AS buy_transaction_type
 		FROM realized_gains
 		WHERE user_id = $1
 		  AND sell_occurred_at >= $2
@@ -1035,14 +1224,145 @@ func (r *TaxRepository) ListRealizedInRange(
 			&rr.ProfitPaise,
 			&rr.TaxPaise,
 			&rr.TDSPaise,
+			&rr.ActualTDSPaise,
 			&rr.SellOccurredAt,
 			&rr.BuyOccurredAt,
+			&rr.SellSource,
+			&rr.BuySource,
+			&rr.SellCounterparty,
+			&rr.BuyCounterparty,
+			&rr.SellGroupID,
+			&rr.BuyGroupID,
+			&rr.SellOrderID,
+			&rr.BuyOrderID,
+			&rr.SellTradeID,
+			&rr.BuyTradeID,
+			&rr.SellTransactionType,
+			&rr.BuyTransactionType,
 		); err != nil {
 			return nil, err
 		}
 		out = append(out, rr)
 	}
 	return out, rows.Err()
+}
+
+func (r *TaxRepository) ListScheduleVDAInRange(
+	ctx context.Context,
+	userID string,
+	from time.Time,
+	to time.Time,
+	limit int,
+) ([]ScheduleVDARow, error) {
+	if limit <= 0 || limit > 10_000 {
+		limit = 10_000
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT rg.asset,
+		       rg.sell_entry_id,
+		       rg.buy_entry_id,
+		       rg.matched_qty::text,
+		       rg.proceeds_paise,
+		       rg.cost_paise,
+		       rg.fee_paise,
+		       rg.profit_paise,
+		       rg.tax_paise,
+		       rg.tds_paise,
+		       (SELECT MAX(t.tds_paise) FROM tax_tds_deductions t WHERE t.user_id = rg.user_id AND t.sell_entry_id = rg.sell_entry_id) AS actual_tds_paise,
+		       rg.sell_occurred_at,
+		       rg.buy_occurred_at,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_source,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_source,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_counterparty,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_counterparty,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_group_id,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_group_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_transaction_type,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_transaction_type
+		FROM realized_gains rg
+		WHERE rg.user_id = $1
+		  AND rg.sell_occurred_at >= $2
+		  AND rg.sell_occurred_at < $3
+		ORDER BY rg.sell_occurred_at ASC, rg.sell_entry_id ASC, rg.buy_entry_id ASC
+		LIMIT $4
+	`, userID, from.UTC(), to.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ScheduleVDARow
+	for rows.Next() {
+		var rr ScheduleVDARow
+		if err := rows.Scan(
+			&rr.Asset,
+			&rr.SellEntryID,
+			&rr.BuyEntryID,
+			&rr.MatchedQtyText,
+			&rr.ProceedsPaise,
+			&rr.CostPaise,
+			&rr.FeePaise,
+			&rr.ProfitPaise,
+			&rr.TaxPaise,
+			&rr.TDSPaise,
+			&rr.ActualTDSPaise,
+			&rr.SellOccurredAt,
+			&rr.BuyOccurredAt,
+			&rr.SellSource,
+			&rr.BuySource,
+			&rr.SellCounterparty,
+			&rr.BuyCounterparty,
+			&rr.SellGroupID,
+			&rr.BuyGroupID,
+			&rr.SellOrderID,
+			&rr.BuyOrderID,
+			&rr.SellTradeID,
+			&rr.BuyTradeID,
+			&rr.SellTransactionType,
+			&rr.BuyTransactionType,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, rr)
+	}
+	return out, rows.Err()
+}
+
+type TDSDeductionUpsert struct {
+	UserID      string
+	SellEntryID string
+	TDSPaise    int64
+	DeductedAt  *time.Time
+	Source      *string
+}
+
+func (r *TaxRepository) UpsertTDSDeduction(ctx context.Context, tx pgx.Tx, in TDSDeductionUpsert) error {
+	now := time.Now().UTC()
+
+	var deductedAt interface{} = nil
+	if in.DeductedAt != nil && !in.DeductedAt.IsZero() {
+		deductedAt = in.DeductedAt.UTC()
+	}
+	var src interface{} = nil
+	if in.Source != nil && *in.Source != "" {
+		src = *in.Source
+	}
+
+	_, err := tx.Exec(ctx, `
+		INSERT INTO tax_tds_deductions (
+			id, user_id, sell_entry_id, tds_paise, deducted_at, source, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (user_id, sell_entry_id)
+		DO UPDATE SET
+			tds_paise = EXCLUDED.tds_paise,
+			deducted_at = COALESCE(EXCLUDED.deducted_at, tax_tds_deductions.deducted_at),
+			source = COALESCE(EXCLUDED.source, tax_tds_deductions.source)
+	`, uuid.New(), in.UserID, in.SellEntryID, in.TDSPaise, deductedAt, src, now)
+	return err
 }
 
 func ParseNumericToRat(s string) (*big.Rat, error) {

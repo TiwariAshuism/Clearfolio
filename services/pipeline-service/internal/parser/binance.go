@@ -2,7 +2,6 @@ package parser
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -34,11 +33,11 @@ type ParsedTrade struct {
 	Type      string
 	Asset     string
 	QuoteAsset string
-	Amount    float64
-	Price     float64
-	Fee       float64
+	Amount    string
+	Price     string
+	Fee       string
 	FeeAsset  string
-	FeeValueInINR *float64
+	FeeValueInINR *string
 	Timestamp time.Time
 	OrderID   string
 	TradeID   string
@@ -53,16 +52,16 @@ func ParseBinanceTrade(t BinanceTrade, now time.Time) (ParsedTrade, error) {
 		return ParsedTrade{}, ErrInvalidTrade
 	}
 
-	price, err := strconv.ParseFloat(strings.TrimSpace(t.Price), 64)
-	if err != nil || price <= 0 {
+	price := strings.TrimSpace(t.Price)
+	if !isPositiveDecimal(price) {
 		return ParsedTrade{}, ErrInvalidTrade
 	}
-	qty, err := strconv.ParseFloat(strings.TrimSpace(t.Qty), 64)
-	if err != nil || qty <= 0 {
+	qty := strings.TrimSpace(t.Qty)
+	if !isPositiveDecimal(qty) {
 		return ParsedTrade{}, ErrInvalidTrade
 	}
-	fee, err := strconv.ParseFloat(strings.TrimSpace(t.Commission), 64)
-	if err != nil || fee < 0 {
+	fee := strings.TrimSpace(t.Commission)
+	if !isNonNegativeDecimal(fee) {
 		return ParsedTrade{}, ErrInvalidTrade
 	}
 

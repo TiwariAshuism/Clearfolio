@@ -1,9 +1,13 @@
 package handler
 
 import (
+	"bytes"
+	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/calculator"
@@ -13,15 +17,27 @@ import (
 	"github.com/jackc/pgx/v5"
 	"gofr.dev/pkg/gofr"
 	gofrhttp "gofr.dev/pkg/gofr/http"
+	gofrresponse "gofr.dev/pkg/gofr/http/response"
 )
 
 type TaxHandler struct {
 	repo  *repository.TaxRepository
 	rules *rules.IndiaVDA
+
+	// ScheduleVDAIncludeLossRows controls whether Schedule VDA exports include
+	// rows with negative profit. Default true to preserve existing behavior.
+	ScheduleVDAIncludeLossRows bool
+
+	// DeductSellFee controls whether SELL-side fees reduce profit in FIFO matches.
+	DeductSellFee bool
 }
 
 func NewTaxHandler(repo *repository.TaxRepository, ruleEngine *rules.IndiaVDA) *TaxHandler {
-	return &TaxHandler{repo: repo, rules: ruleEngine}
+	return &TaxHandler{
+		repo: repo, rules: ruleEngine,
+		ScheduleVDAIncludeLossRows: true,
+		DeductSellFee:              true,
+	}
 }
 
 func (h *TaxHandler) requireUserID(ctx *gofr.Context) (string, error) {
@@ -36,6 +52,57 @@ type recomputeRequest struct {
 	UserID string `json:"user_id,omitempty"`
 }
 
+func isIncomeEventType(kind string) bool {
+	switch kind {
+	case string(repository.IncomeEventAirdrop), string(repository.IncomeEventStakeReward), string(repository.IncomeEventMiningReward):
+		return true
+	default:
+		return false
+	}
+}
+
+func ledgerTradeToEntry(userID string, t repository.LedgerTrade) (calculator.LedgerEntry, error) {
+	qty := new(big.Rat)
+	if _, ok := qty.SetString(t.QtyText); !ok || qty.Sign() <= 0 {
+		return calculator.LedgerEntry{}, gofrhttp.ErrorInvalidParam{Params: []string{"ledger.amount"}}
+	}
+	valuePaise, err := repository.INRStringToPaise(t.ValueINRText)
+	if err != nil {
+		return calculator.LedgerEntry{}, err
+	}
+	feePaise, err := repository.INRStringToPaise(t.FeeINRText)
+	if err != nil {
+		return calculator.LedgerEntry{}, err
+	}
+
+	var typ calculator.LedgerEntryType
+	switch t.Kind {
+	case "BUY":
+		typ = calculator.LedgerEntryBuy
+		// Policy: BUY-side fees are treated as acquisition costs and included
+		// in cost basis for 115BBH gain computation.
+		if feePaise > 0 {
+			valuePaise += feePaise
+		}
+	case "SELL":
+		typ = calculator.LedgerEntrySell
+	default:
+		return calculator.LedgerEntry{}, gofrhttp.ErrorInvalidParam{Params: []string{"ledger.kind"}}
+	}
+
+	return calculator.LedgerEntry{
+		ID:            t.EntryID,
+		UserID:        userID,
+		Type:          typ,
+		Asset:         t.Asset,
+		Source:        t.Source,
+		Amount:        qty,
+		ValueINRPaise: valuePaise,
+		FeeINRPaise:   feePaise,
+		Timestamp:     t.OccurredAt.UTC(),
+	}, nil
+}
+
 func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 	userID, err := h.requireUserID(ctx)
 	if err != nil {
@@ -48,26 +115,45 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"user_id"}}
 	}
 
-	trades, err := h.repo.ListLedgerTrades(ctx, userID)
+	realized, unmatched, err := h.RecomputeUserInternal(ctx.Context, userID)
 	if err != nil {
 		return nil, err
+	}
+
+	return map[string]any{
+		"status":          "ok",
+		"realized_rows":   realized,
+		"unmatched_sells": unmatched,
+	}, nil
+}
+
+// RecomputeUserInternal performs a full deterministic recompute for a user.
+//
+// This is separated from the HTTP handler so it can be reused by integration
+// tests and other internal callers.
+func (h *TaxHandler) RecomputeUserInternal(ctx context.Context, userID string) (int, int, error) {
+	trades, err := h.repo.ListLedgerTrades(ctx, userID)
+	if err != nil {
+		return 0, 0, err
 	}
 
 	dbtx, err := h.repo.BeginTx(ctx)
 	if err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 	defer func() { _ = dbtx.Rollback(ctx) }()
 
 	if err := h.repo.WithUserLock(ctx, dbtx, userID); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 
 	if err := h.repo.DeleteUserTaxState(ctx, dbtx, userID); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 
-	engine := calculator.NewFIFOEngine()
+	engine := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{
+		DeductSellFee: h.DeductSellFee,
+	})
 
 	var realized int
 	var unmatched int
@@ -77,46 +163,53 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 	fyProceeds := make(map[time.Time]int64)
 
 	for _, t := range trades {
-		qty := new(big.Rat)
-		if _, ok := qty.SetString(t.QtyText); !ok || qty.Sign() <= 0 {
-			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"ledger.amount"}}
-		}
-		valuePaise, err := repository.INRStringToPaise(t.ValueINRText)
+		entry, err := ledgerTradeToEntry(userID, t)
 		if err != nil {
-			return nil, err
-		}
-		feePaise, err := repository.INRStringToPaise(t.FeeINRText)
-		if err != nil {
-			return nil, err
+			var invalid gofrhttp.ErrorInvalidParam
+			if errors.As(err, &invalid) {
+				continue
+			}
+			return 0, 0, err
 		}
 
-		var typ calculator.LedgerEntryType
-		switch t.Kind {
-		case "BUY":
-		typ = calculator.LedgerEntryBuy
-		case "SELL":
-			typ = calculator.LedgerEntrySell
-		default:
-			continue
-		}
-
-		entry := calculator.LedgerEntry{
-			ID:            t.EntryID,
-			UserID:        userID,
-			Type:          typ,
-			Asset:         t.Asset,
-			Source:        t.Source,
-			Amount:        qty,
-			ValueINRPaise: valuePaise,
-			FeeINRPaise:   feePaise,
-			Timestamp:     t.OccurredAt.UTC(),
+		if isIncomeEventType(t.TransactionType) {
+			if err := h.repo.InsertIncomeEvent(ctx, dbtx, repository.IncomeEventInsert{
+				UserID:      userID,
+				EventType:   repository.IncomeEventType(t.TransactionType),
+				Asset:       t.Asset,
+				QtyText:     t.QtyText,
+				FMVPaise:    entry.ValueINRPaise,
+				OccurredAt:  t.OccurredAt.UTC(),
+				ReferenceID: t.EntryID,
+				Source:      optionalStringPtr(t.Source),
+			}); err != nil {
+				return 0, 0, err
+			}
 		}
 
 		matches, um, err := engine.ApplyEntry(entry)
 		if err != nil {
-			return nil, err
+			return 0, 0, err
 		}
 		unmatched += len(um)
+
+		// Persist unmatched sells for reporting and for correct prior-proceeds
+		// lookups in incremental-mode logic.
+		if entry.Type == calculator.LedgerEntrySell && t.IsTaxable && len(um) > 0 {
+			for _, u := range um {
+				if err := h.repo.InsertUnmatchedSell(ctx, dbtx, repository.UnmatchedSellInsert{
+					UserID:        u.UserID,
+					Asset:         u.Asset,
+					SellEntryID:   u.SellEntryID,
+					OccurredAt:    u.Timestamp,
+					QtyText:       u.Quantity.FloatString(18),
+					ProceedsPaise: u.ProceedsINRPaise,
+					FeePaise:      u.FeeINRPaise,
+				}); err != nil {
+					return 0, 0, err
+				}
+			}
+		}
 
 		// Determine total TDS for this SELL (thresholded policy), then allocate
 		// proportionally across realized matches.
@@ -133,7 +226,7 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		// Non-taxable withdrawals consume lots but do not create realized gains.
 		if entry.Type == calculator.LedgerEntrySell && !t.IsTaxable {
 			if len(um) > 0 {
-				return nil, repository.ErrNotEnoughHoldings
+				return 0, 0, repository.ErrNotEnoughHoldings
 			}
 			continue
 		}
@@ -169,8 +262,17 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 				TaxPaise:       tax,
 				TDSPaise:       tds,
 			}); err != nil {
-				return nil, err
+				return 0, 0, err
 			}
+
+			// Maintain cached summaries by SELL year/month (to match incremental).
+			if err := h.repo.AddToSummary(
+				ctx, dbtx, userID, m.SellTimestamp,
+				m.ProceedsINRPaise, m.ProfitINRPaise, tax, tds,
+			); err != nil {
+				return 0, 0, err
+			}
+
 			if t.IsTaxable {
 				realized++
 			}
@@ -183,28 +285,31 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		rows := make([]repository.OpenLotRow, 0, len(lots))
 		for _, l := range lots {
 			rows = append(rows, repository.OpenLotRow{
-				BuyEntryID:        l.EntryID,
-				Asset:             as.Asset,
-				LotSource:         l.Source,
-				BuyOccurredAt:     l.Timestamp.UTC(),
-				QtyRemainingText:  l.QuantityRem.FloatString(18),
+				BuyEntryID:         l.EntryID,
+				Asset:              as.Asset,
+				LotSource:          l.Source,
+				BuyOccurredAt:      l.Timestamp.UTC(),
+				QtyRemainingText:   l.QuantityRem.FloatString(18),
 				CostRemainingPaise: l.CostRemINRPaise,
 			})
 		}
 		if err := h.repo.ReplaceOpenLots(ctx, dbtx, userID, as.Asset, as.Source, rows); err != nil {
-			return nil, err
+			return 0, 0, err
 		}
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 
-	return map[string]any{
-		"status":         "ok",
-		"realized_rows":  realized,
-		"unmatched_sells": unmatched,
-	}, nil
+	return realized, unmatched, nil
+}
+
+func optionalStringPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func (h *TaxHandler) YearlySummary(ctx *gofr.Context) (interface{}, error) {
@@ -327,6 +432,99 @@ func (h *TaxHandler) ListRealized(ctx *gofr.Context) (interface{}, error) {
 	return map[string]any{"items": rows}, nil
 }
 
+func (h *TaxHandler) RawRecords(ctx *gofr.Context) (interface{}, error) {
+	userID, err := h.requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	referenceID := strings.TrimSpace(ctx.Param("reference_id"))
+	source := strings.TrimSpace(ctx.Param("source"))
+
+	limitRaw := ctx.Param("limit")
+	limit := 100
+	if limitRaw != "" {
+		_, _ = fmt.Sscanf(limitRaw, "%d", &limit)
+	}
+
+	rows, err := h.repo.ListRawRecords(ctx, repository.RawRecordFilter{
+		UserID:       userID,
+		ReferenceID:  referenceID,
+		Source:       source,
+		Limit:        limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"items": rows}, nil
+}
+
+type importTDSRequest struct {
+	Items []struct {
+		SellEntryID string     `json:"sell_entry_id"`
+		TDSPaise    int64      `json:"tds_inr_paise"`
+		DeductedAt  *time.Time `json:"deducted_at,omitempty"`
+		Source      string     `json:"source,omitempty"`
+	} `json:"items"`
+}
+
+func (h *TaxHandler) ImportTDS(ctx *gofr.Context) (interface{}, error) {
+	userID, err := h.requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var req importTDSRequest
+	if err := ctx.Bind(&req); err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"items"}}
+	}
+
+	dbtx, err := h.repo.BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dbtx.Rollback(ctx) }()
+
+	if err := h.repo.WithUserLock(ctx, dbtx, userID); err != nil {
+		return nil, err
+	}
+
+	var upserted int
+	for _, it := range req.Items {
+		if strings.TrimSpace(it.SellEntryID) == "" || it.TDSPaise < 0 {
+			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"items"}}
+		}
+		var src *string
+		if strings.TrimSpace(it.Source) != "" {
+			s := strings.TrimSpace(it.Source)
+			src = &s
+		}
+		if err := h.repo.UpsertTDSDeduction(ctx, dbtx, repository.TDSDeductionUpsert{
+			UserID:      userID,
+			SellEntryID: strings.TrimSpace(it.SellEntryID),
+			TDSPaise:    it.TDSPaise,
+			DeductedAt:  it.DeductedAt,
+			Source:      src,
+		}); err != nil {
+			return nil, err
+		}
+		upserted++
+	}
+
+	if err := dbtx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"status":   "ok",
+		"upserted": upserted,
+	}, nil
+}
+
 func (h *TaxHandler) ListUnmatched(ctx *gofr.Context) (interface{}, error) {
 	userID, err := h.requireUserID(ctx)
 	if err != nil {
@@ -363,33 +561,159 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 	from := time.Date(fy, time.April, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(fy+1, time.April, 1, 0, 0, 0, 0, time.UTC)
 
-	rows, err := h.repo.ListRealizedInRange(ctx, userID, from, to, 10_000)
+	rows, err := h.repo.ListScheduleVDAInRange(ctx, userID, from, to, 10_000)
 	if err != nil {
 		return nil, err
 	}
 
+	if !h.ScheduleVDAIncludeLossRows {
+		filtered := make([]repository.ScheduleVDARow, 0, len(rows))
+		for _, r := range rows {
+			if r.ProfitPaise < 0 {
+				continue
+			}
+			filtered = append(filtered, r)
+		}
+		rows = filtered
+	}
+
+	format := ctx.Param("format")
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, map[string]any{
-			"date_of_acquisition": r.BuyOccurredAt.UTC().Format("2006-01-02"),
-			"date_of_transfer":    r.SellOccurredAt.UTC().Format("2006-01-02"),
-			"asset":               r.Asset,
-			"qty":                 r.MatchedQtyText,
-			"proceeds_inr_paise":  r.ProceedsPaise,
-			"cost_inr_paise":      r.CostPaise,
-			"gain_inr_paise":      r.ProfitPaise,
-			"tds_inr_paise":       r.TDSPaise,
-			"sell_tx_id":          r.SellEntryID,
-			"buy_tx_id":           r.BuyEntryID,
-		})
+		items = append(items, scheduleVDAItem(r))
+	}
+
+	if format == "csv" {
+		return buildScheduleVDAFile(rows)
 	}
 
 	return map[string]any{
+		"schema_version": "v1",
+		"format":         "json",
 		"fy":       fy,
 		"from":     from.Format("2006-01-02"),
 		"to":       to.Add(-time.Nanosecond).Format("2006-01-02"),
 		"currency": "INR_PAISE",
 		"items":    items,
+	}, nil
+}
+
+func scheduleVDAItem(r repository.ScheduleVDARow) map[string]any {
+	var actual any = nil
+	var delta any = nil
+	if r.ActualTDSPaise != nil {
+		actual = *r.ActualTDSPaise
+		delta = *r.ActualTDSPaise - r.TDSPaise
+	}
+	return map[string]any{
+		"date_of_acquisition":   r.BuyOccurredAt.UTC().Format("2006-01-02"),
+		"date_of_transfer":      r.SellOccurredAt.UTC().Format("2006-01-02"),
+		"asset":                 r.Asset,
+		"qty":                   r.MatchedQtyText,
+		"proceeds_inr_paise":    r.ProceedsPaise,
+		"cost_inr_paise":        r.CostPaise,
+		"fee_inr_paise":         r.FeePaise,
+		"gain_inr_paise":        r.ProfitPaise,
+		"tax_inr_paise":         r.TaxPaise,
+		"tds_inr_paise":         r.TDSPaise,
+		"actual_tds_inr_paise":  actual,
+		"tds_delta_inr_paise":   delta,
+		"sell_tx_id":            r.SellEntryID,
+		"buy_tx_id":             r.BuyEntryID,
+		"sell_source":           r.SellSource,
+		"buy_source":            r.BuySource,
+		"sell_counterparty":     r.SellCounterparty,
+		"buy_counterparty":      r.BuyCounterparty,
+		"sell_group_id":         r.SellGroupID,
+		"buy_group_id":          r.BuyGroupID,
+		"sell_order_id":         r.SellOrderID,
+		"buy_order_id":          r.BuyOrderID,
+		"sell_trade_id":         r.SellTradeID,
+		"buy_trade_id":          r.BuyTradeID,
+		"sell_transaction_type": r.SellTransactionType,
+		"buy_transaction_type":  r.BuyTransactionType,
+	}
+}
+
+func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	if err := w.Write([]string{
+		"date_of_acquisition",
+		"date_of_transfer",
+		"asset",
+		"qty",
+		"proceeds_inr_paise",
+		"cost_inr_paise",
+		"fee_inr_paise",
+		"gain_inr_paise",
+		"tax_inr_paise",
+		"tds_inr_paise",
+		"actual_tds_inr_paise",
+		"tds_delta_inr_paise",
+		"sell_tx_id",
+		"buy_tx_id",
+		"sell_source",
+		"buy_source",
+		"sell_counterparty",
+		"buy_counterparty",
+		"sell_group_id",
+		"buy_group_id",
+		"sell_order_id",
+		"buy_order_id",
+		"sell_trade_id",
+		"buy_trade_id",
+		"sell_transaction_type",
+		"buy_transaction_type",
+	}); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		actualTDS := ""
+		tdsDelta := ""
+		if r.ActualTDSPaise != nil {
+			actualTDS = fmt.Sprintf("%d", *r.ActualTDSPaise)
+			tdsDelta = fmt.Sprintf("%d", *r.ActualTDSPaise-r.TDSPaise)
+		}
+		if err := w.Write([]string{
+			r.BuyOccurredAt.UTC().Format("2006-01-02"),
+			r.SellOccurredAt.UTC().Format("2006-01-02"),
+			r.Asset,
+			r.MatchedQtyText,
+			fmt.Sprintf("%d", r.ProceedsPaise),
+			fmt.Sprintf("%d", r.CostPaise),
+			fmt.Sprintf("%d", r.FeePaise),
+			fmt.Sprintf("%d", r.ProfitPaise),
+			fmt.Sprintf("%d", r.TaxPaise),
+			fmt.Sprintf("%d", r.TDSPaise),
+			actualTDS,
+			tdsDelta,
+			r.SellEntryID,
+			r.BuyEntryID,
+			r.SellSource,
+			r.BuySource,
+			r.SellCounterparty,
+			r.BuyCounterparty,
+			r.SellGroupID,
+			r.BuyGroupID,
+			r.SellOrderID,
+			r.BuyOrderID,
+			r.SellTradeID,
+			r.BuyTradeID,
+			r.SellTransactionType,
+			r.BuyTransactionType,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+
+	return gofrresponse.File{
+		Content:     buf.Bytes(),
+		ContentType: "text/csv",
 	}, nil
 }
 
@@ -466,7 +790,9 @@ func (h *TaxHandler) WhatIf(ctx *gofr.Context) (interface{}, error) {
 		return nil, err
 	}
 
-	engine := calculator.NewFIFOEngine()
+	engine := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{
+		DeductSellFee: h.DeductSellFee,
+	})
 	engine.SetLots(asset, "", openLotRowsToLots(openLots))
 
 	matches, unmatched, err := engine.ApplyEntry(calculator.LedgerEntry{

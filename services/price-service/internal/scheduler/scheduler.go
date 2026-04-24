@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/service"
@@ -12,6 +13,11 @@ import (
 type Scheduler struct {
 	svc *service.Service
 	log *slog.Logger
+
+	mu        sync.Mutex
+	baseCtx   context.Context
+	cancelTop context.CancelFunc
+	cancelOther context.CancelFunc
 }
 
 func New(svc *service.Service, log *slog.Logger) *Scheduler {
@@ -35,14 +41,43 @@ func parseCSV(s string) []string {
 }
 
 func (s *Scheduler) Run(ctx context.Context, topAssetsCSV string, topEvery time.Duration, otherAssetsCSV string, otherEvery time.Duration) {
+	s.mu.Lock()
+	s.baseCtx = ctx
+	s.mu.Unlock()
+	s.Update(topAssetsCSV, topEvery, otherAssetsCSV, otherEvery)
+}
+
+// Update replaces the currently running scheduler loops (if any) with the new configuration.
+// Passing an empty asset set or non-positive interval disables that loop.
+func (s *Scheduler) Update(topAssetsCSV string, topEvery time.Duration, otherAssetsCSV string, otherEvery time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cancelTop != nil {
+		s.cancelTop()
+		s.cancelTop = nil
+	}
+	if s.cancelOther != nil {
+		s.cancelOther()
+		s.cancelOther = nil
+	}
+
+	if s.baseCtx == nil {
+		s.baseCtx = context.Background()
+	}
+
 	topAssets := parseCSV(topAssetsCSV)
 	otherAssets := parseCSV(otherAssetsCSV)
 
 	if len(topAssets) > 0 && topEvery > 0 {
-		go s.loop(ctx, "top", topAssets, topEvery)
+		topCtx, cancel := context.WithCancel(s.baseCtx)
+		s.cancelTop = cancel
+		go s.loop(topCtx, "top", topAssets, topEvery)
 	}
 	if len(otherAssets) > 0 && otherEvery > 0 {
-		go s.loop(ctx, "other", otherAssets, otherEvery)
+		otherCtx, cancel := context.WithCancel(s.baseCtx)
+		s.cancelOther = cancel
+		go s.loop(otherCtx, "other", otherAssets, otherEvery)
 	}
 }
 
@@ -65,11 +100,26 @@ func (s *Scheduler) loop(ctx context.Context, name string, assets []string, ever
 func (s *Scheduler) refreshOnce(ctx context.Context, name string, assets []string) {
 	for _, a := range assets {
 		c, cancel := context.WithTimeout(ctx, 3*time.Second)
+		start := time.Now()
 		err := s.svc.FetchAndCache(c, a)
+		latency := time.Since(start)
 		cancel()
 		if err != nil {
-			s.log.Debug("scheduled refresh failed", "set", name, "asset", a, "err", err)
+			s.log.Debug(
+				"scheduled refresh failed",
+				"set", name,
+				"asset", a,
+				"latency_ms", latency.Milliseconds(),
+				"err", err,
+			)
+			continue
 		}
+		s.log.Debug(
+			"scheduled refresh ok",
+			"set", name,
+			"asset", a,
+			"latency_ms", latency.Milliseconds(),
+		)
 	}
 }
 

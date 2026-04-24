@@ -33,13 +33,14 @@ func applyIncremental(
 	pub Publisher,
 	entry calculator.LedgerEntry,
 	isTaxable bool,
+	deductSellFee bool,
 ) error {
 	openLots, err := repo.ListOpenLotsForUpdate(ctx, tx, entry.UserID, entry.Asset, entry.Source)
 	if err != nil {
 		return err
 	}
 
-	engine := calculator.NewFIFOEngine()
+	engine := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{DeductSellFee: deductSellFee})
 	engine.SetLots(entry.Asset, entry.Source, openLotRowsToLots(openLots))
 
 	matches, unmatched, err := engine.ApplyEntry(entry)
