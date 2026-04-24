@@ -29,12 +29,13 @@ function Invoke-Compose {
 function Wait-HttpOk {
     param(
         [string]$Url,
-        [int]$TimeoutSec = 120
+        [int]$TimeoutSec = 120,
+        [hashtable]$Headers = @{}
     )
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
         try {
-            $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5
+            $resp = Invoke-WebRequest -Uri $Url -Headers $Headers -UseBasicParsing -TimeoutSec 5
             if ($resp.StatusCode -eq 200) {
                 return
             }
@@ -144,6 +145,21 @@ function Wait-LedgerReference {
     } -FailureMessage "ledger timeline never included reference id $ReferenceId"
 }
 
+function Get-LedgerReferenceCount {
+    param([string]$ReferenceId)
+    $timeline = Invoke-Json -Method "GET" -Url "http://localhost:8082/api/v1/ledger/timeline" -Body $null -Headers $authHeaders
+    return @($timeline.entries | Where-Object { $_.reference_id -eq $ReferenceId }).Count
+}
+
+function Assert-LedgerReferenceCount {
+    param(
+        [string]$ReferenceId,
+        [int]$ExpectedCount
+    )
+    $count = Get-LedgerReferenceCount -ReferenceId $ReferenceId
+    Assert-True ($count -eq $ExpectedCount) "expected ledger reference id $ReferenceId count=$ExpectedCount, got=$count"
+}
+
 function Recompute-Tax {
     $recompute = Invoke-Json -Method "POST" -Url "http://localhost:8087/internal/tax/recompute" -Body @{ user_id = $UserId } -Headers $authHeaders
     Assert-True ($recompute.status -eq "ok") "unexpected recompute response: $($recompute | ConvertTo-Json -Compress)"
@@ -152,19 +168,21 @@ function Recompute-Tax {
 Write-Step "Starting required services"
 Invoke-Compose -ComposeArgs @("up", "-d", "--build", "postgres", "redis", "redpanda", "pipeline-service", "ledger-service", "tax-service", "api-gateway")
 
-Write-Step "Waiting for service health endpoints"
-Wait-HttpOk "http://localhost:8083/api/v1/pipeline/health"
-Wait-HttpOk "http://localhost:8082/api/v1/ledger/health"
-Wait-HttpOk "http://localhost:8087/api/v1/tax/health"
-
 $jwt = New-TestJwt -Uid $UserId -Secret $JwtSecret -Issuer $JwtIssuer
 $authHeaders = @{ Authorization = "Bearer $jwt" }
+
+Write-Step "Waiting for service health endpoints"
+Wait-HttpOk "http://localhost:8083/api/v1/pipeline/health"
+Wait-HttpOk "http://localhost:8082/api/v1/ledger/health" -Headers $authHeaders -TimeoutSec 240
+Wait-HttpOk "http://localhost:8087/api/v1/tax/health" -Headers $authHeaders -TimeoutSec 240
 
 $buyReferenceId = New-ReferenceId "e2e-buy"
 $buyTrade = @{
     id = $buyReferenceId
     user_id = $UserId
     type = "BUY"
+    order_id = "e2e-order-buy"
+    trade_id = "e2e-trade-buy"
     asset = "BTC"
     amount = "0.1"
     price = "30000"
@@ -184,6 +202,33 @@ $enqueueBuy = Submit-NormalizedTransaction -Transaction $buyTrade
 Assert-True ($enqueueBuy.status -eq "queued") "unexpected BUY pipeline status: $($enqueueBuy | ConvertTo-Json -Compress)"
 $enqueueBuyDuplicate = Submit-NormalizedTransaction -Transaction $buyTrade
 Assert-True ($enqueueBuyDuplicate.status -eq "duplicate") "expected duplicate BUY status, got: $($enqueueBuyDuplicate | ConvertTo-Json -Compress)"
+
+$sellReferenceId = New-ReferenceId "e2e-sell"
+$sellTrade = @{
+    id = $sellReferenceId
+    user_id = $UserId
+    type = "SELL"
+    order_id = "e2e-order-sell"
+    trade_id = "e2e-trade-sell"
+    asset = "BTC"
+    amount = "0.05"
+    price = "32000"
+    quote_asset = "USDT"
+    value_native = "1600"
+    value_in_inr_paise = 13000000
+    fee = "0.0002"
+    fee_asset = "BTC"
+    fee_value_in_inr_paise = 50000
+    timestamp = [DateTime]::UtcNow.ToString("o")
+    source = "e2e"
+    description = "E2E sell trade"
+}
+
+Write-Step "Submitting SELL transaction and duplicate check"
+$enqueueSell = Submit-NormalizedTransaction -Transaction $sellTrade
+Assert-True ($enqueueSell.status -eq "queued") "unexpected SELL pipeline status: $($enqueueSell | ConvertTo-Json -Compress)"
+$enqueueSellDuplicate = Submit-NormalizedTransaction -Transaction $sellTrade
+Assert-True ($enqueueSellDuplicate.status -eq "duplicate") "expected duplicate SELL status, got: $($enqueueSellDuplicate | ConvertTo-Json -Compress)"
 
 $rewardReferenceId = New-ReferenceId "e2e-airdrop"
 $rewardTx = @{
@@ -222,8 +267,15 @@ Assert-True ($enqueueTransfer.status -eq "queued") "unexpected TRANSFER pipeline
 
 Write-Step "Waiting for ledger propagation"
 Wait-LedgerReference -ReferenceId $buyReferenceId
+Wait-LedgerReference -ReferenceId $sellReferenceId
 Wait-LedgerReference -ReferenceId $rewardReferenceId
 Wait-LedgerReference -ReferenceId $transferReferenceId
+
+Write-Step "Checking downstream idempotency in ledger timeline"
+Assert-LedgerReferenceCount -ReferenceId $buyReferenceId -ExpectedCount 1
+Assert-LedgerReferenceCount -ReferenceId $sellReferenceId -ExpectedCount 1
+Assert-LedgerReferenceCount -ReferenceId $rewardReferenceId -ExpectedCount 1
+Assert-LedgerReferenceCount -ReferenceId $transferReferenceId -ExpectedCount 1
 
 Write-Step "Running deterministic tax recompute"
 Recompute-Tax
@@ -251,6 +303,9 @@ Write-Step "Checking realized view excludes non-taxable transfer"
 $realized = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/realized?limit=200" -Body $null -Headers $authHeaders
 Assert-True (-not ($realized.items.sell_entry_id -contains $transferReferenceId)) "transfer reference id unexpectedly appeared in realized gains"
 
+Write-Step "Checking realized view includes SELL trade"
+Assert-True ($realized.items.sell_entry_id -contains $sellReferenceId) "SELL reference id missing from realized gains"
+
 Write-Step "Checking tax yearly FY summary"
 $summary = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/summary/yearly?year=$fy&basis=fy" -Body $null -Headers $authHeaders
 Assert-True ($summary.currency -eq "INR_PAISE") "unexpected tax summary currency"
@@ -260,10 +315,12 @@ Write-Host (@{
     pipeline = @{
         buy = $enqueueBuy.status
         buy_duplicate = $enqueueBuyDuplicate.status
+        sell = $enqueueSell.status
+        sell_duplicate = $enqueueSellDuplicate.status
         reward = $enqueueReward.status
         transfer = $enqueueTransfer.status
     }
-    ledger_reference_ids = @($buyReferenceId, $rewardReferenceId, $transferReferenceId)
+    ledger_reference_ids = @($buyReferenceId, $sellReferenceId, $rewardReferenceId, $transferReferenceId)
     books_transfer_count = $booksTransfers.count
     income_event_reference_id = $rewardReferenceId
     books_bucket = $books.bucket

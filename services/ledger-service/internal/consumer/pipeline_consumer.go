@@ -135,6 +135,30 @@ func (c *PipelineConsumer) ingest(ctx context.Context, tx TransactionProcessedPa
 	}
 	defer func() { _ = dbtx.Rollback(ctx) }()
 
+	// Thread audit fields into ledger_entries.metadata so downstream exports
+	// (e.g., Schedule VDA) can include order/trade references when available.
+	//
+	// Backward compatibility: metadata remains optional; if we have no additional
+	// audit fields beyond transaction_type, we omit it and allow the repository
+	// to default to {"transaction_type": "<TYPE>"}.
+	var metadataJSON []byte
+	if strings.TrimSpace(tx.OrderID) != "" || strings.TrimSpace(tx.TradeID) != "" {
+		meta := map[string]any{
+			"transaction_type": tx.Type,
+		}
+		if oid := strings.TrimSpace(tx.OrderID); oid != "" {
+			meta["order_id"] = oid
+		}
+		if tid := strings.TrimSpace(tx.TradeID); tid != "" {
+			meta["trade_id"] = tid
+		}
+		b, err := json.Marshal(meta)
+		if err != nil {
+			return err
+		}
+		metadataJSON = b
+	}
+
 	err = c.repo.IngestTransaction(ctx, dbtx, repository.IngestTransactionInput{
 		ID:         tx.ID,
 		UserID:     tx.UserID,
@@ -152,6 +176,7 @@ func (c *PipelineConsumer) ingest(ctx context.Context, tx TransactionProcessedPa
 		Description: tx.Description,
 		Category:    tx.Category,
 		Counterparty: tx.Counterparty,
+		MetadataJSON: metadataJSON,
 	})
 	if err != nil {
 		return err

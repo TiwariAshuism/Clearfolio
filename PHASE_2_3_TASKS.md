@@ -31,8 +31,8 @@ Use `MVP_PENDING_TASKS.md` as the detailed remaining-work execution file.
 
 ### Still Pending
 
-- [ ] Fee policy still needs explicit behavior tests in both recompute and incremental tax paths.
-- [ ] Schedule VDA still needs fixture-based contract coverage and a final audit-field pass.
+- [x] Fee/TDS policy parity now has explicit recompute vs incremental golden tests (fee-by-group, ordering, FY boundary, unmatched proceeds).
+- [x] Schedule VDA has fixture-based contract coverage and a final audit-field pass.
 - [ ] Cross-service end-to-end integration tests are still missing.
 - [ ] Tax event coverage is still incomplete for `SWAP`, `SPEND`, and gifts.
 - [ ] Transfer/deposit/withdrawal behavior still needs deeper reconciliation and fixtures.
@@ -61,22 +61,22 @@ Make tax, ledger, and pipeline behavior correct enough that users can trust port
   - Status:
     the current product rule is documented in `TAX_ASSUMPTIONS.md`, and FIFO profit math excludes fees in matching.
   - Remaining:
-    - verify recompute and incremental paths both match the documented rule
-    - add explicit tests that describe the chosen rule
+    - [x] verify recompute and incremental paths both match the documented rule
+    - [x] add explicit tests that describe the chosen rule (see `services/tax-service/internal/parity/recompute_incremental_parity_integration_test.go`)
 
 - [x] **Standardize tax reporting to Financial Year**
   - Implemented in tax-service summary/report handlers.
   - Remaining polish:
     - tighten API naming around `year` vs `fy`
-    - add more explicit FY boundary tests
+    - [x] add more explicit FY boundary tests (recompute vs incremental parity coverage)
 
 - [~] **Implement Schedule VDA export**
   - Current:
     JSON and CSV endpoints exist at tax-service with richer metadata fields.
-  - Remaining:
-    - finish fixture-based contract tests
-    - make sure source/exchange/order/trade ids appear everywhere they are available
-    - validate final export shape for product/download use
+  - Completed:
+    - fixture-based DB-backed contract coverage added for audit fields (order_id, trade_id, transaction_type)
+    - pipeline → ledger ingest now persists order/trade ids into `ledger_entries.metadata` when present
+    - handler output behavior remains covered for CSV mode and JSON envelope
 
 - [ ] **Add cross-service integration tests**
   - Current:

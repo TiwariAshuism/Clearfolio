@@ -22,6 +22,7 @@ Partially supported / in-progress:
 
 - `SPEND`
 - `SWAP`
+- gifts
 - transfer-aware holdings movement
 
 Not yet fully supported:
@@ -85,7 +86,27 @@ Supported reward types:
 - `STAKE_REWARD`
 - `MINING_REWARD`
 
-### 5. Books vs Tax
+### 5. Disposal and Gift Event Semantics
+
+The current MVP tax-service behavior treats additional ledger transaction types as follows:
+
+- `SPEND`
+  - treated as a taxable disposal
+  - FIFO cost basis is matched the same way as a sell
+  - fees remain visible for audit/reporting but do not reduce 115BBH gain
+
+- `SWAP`
+  - recompute supports swap disposal/acquisition when ledger metadata preserves `transaction_type = SWAP`
+  - the `OUTFLOW` leg is treated as the taxable disposal leg
+  - the `INFLOW` leg becomes the replacement inventory lot at its recorded INR value
+  - incremental handling still requires direction (`entry_type`) from upstream payloads
+
+- `GIFT`
+  - outgoing gift movement is treated as a non-taxable disposal for MVP holdings continuity
+  - incoming gift movement is treated as a non-taxable inventory lot using the recorded INR value
+  - gift-specific recipient-side income/tax policy is not yet implemented
+
+### 6. Books vs Tax
 
 Books is not the tax engine.
 
@@ -112,8 +133,6 @@ Books is not the tax engine.
 
 The following still need explicit product decisions before being treated as complete:
 
-- exact MVP treatment for `SPEND`
-- exact MVP treatment for `SWAP`
-- whether gifts are in MVP
 - whether NFTs are in MVP
 - whether actual TDS reconciliation is in MVP
+- whether ledger-updated incremental payloads should include `entry_type` for full `SWAP` / gift replay fidelity

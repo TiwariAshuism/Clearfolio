@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -48,6 +49,43 @@ func isIncomeEventType(kind string) bool {
 	}
 }
 
+func ledgerTradeToEntry(userID string, t repository.LedgerTrade) (calculator.LedgerEntry, error) {
+	qty := new(big.Rat)
+	if _, ok := qty.SetString(t.QtyText); !ok || qty.Sign() <= 0 {
+		return calculator.LedgerEntry{}, gofrhttp.ErrorInvalidParam{Params: []string{"ledger.amount"}}
+	}
+	valuePaise, err := repository.INRStringToPaise(t.ValueINRText)
+	if err != nil {
+		return calculator.LedgerEntry{}, err
+	}
+	feePaise, err := repository.INRStringToPaise(t.FeeINRText)
+	if err != nil {
+		return calculator.LedgerEntry{}, err
+	}
+
+	var typ calculator.LedgerEntryType
+	switch t.Kind {
+	case "BUY":
+		typ = calculator.LedgerEntryBuy
+	case "SELL":
+		typ = calculator.LedgerEntrySell
+	default:
+		return calculator.LedgerEntry{}, gofrhttp.ErrorInvalidParam{Params: []string{"ledger.kind"}}
+	}
+
+	return calculator.LedgerEntry{
+		ID:            t.EntryID,
+		UserID:        userID,
+		Type:          typ,
+		Asset:         t.Asset,
+		Source:        t.Source,
+		Amount:        qty,
+		ValueINRPaise: valuePaise,
+		FeeINRPaise:   feePaise,
+		Timestamp:     t.OccurredAt.UTC(),
+	}, nil
+}
+
 func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 	userID, err := h.requireUserID(ctx)
 	if err != nil {
@@ -60,23 +98,40 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"user_id"}}
 	}
 
-	trades, err := h.repo.ListLedgerTrades(ctx, userID)
+	realized, unmatched, err := h.RecomputeUserInternal(ctx.Context, userID)
 	if err != nil {
 		return nil, err
+	}
+
+	return map[string]any{
+		"status":          "ok",
+		"realized_rows":   realized,
+		"unmatched_sells": unmatched,
+	}, nil
+}
+
+// RecomputeUserInternal performs a full deterministic recompute for a user.
+//
+// This is separated from the HTTP handler so it can be reused by integration
+// tests and other internal callers.
+func (h *TaxHandler) RecomputeUserInternal(ctx context.Context, userID string) (int, int, error) {
+	trades, err := h.repo.ListLedgerTrades(ctx, userID)
+	if err != nil {
+		return 0, 0, err
 	}
 
 	dbtx, err := h.repo.BeginTx(ctx)
 	if err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 	defer func() { _ = dbtx.Rollback(ctx) }()
 
 	if err := h.repo.WithUserLock(ctx, dbtx, userID); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 
 	if err := h.repo.DeleteUserTaxState(ctx, dbtx, userID); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 
 	engine := calculator.NewFIFOEngine()
@@ -89,39 +144,13 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 	fyProceeds := make(map[time.Time]int64)
 
 	for _, t := range trades {
-		qty := new(big.Rat)
-		if _, ok := qty.SetString(t.QtyText); !ok || qty.Sign() <= 0 {
-			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"ledger.amount"}}
-		}
-		valuePaise, err := repository.INRStringToPaise(t.ValueINRText)
+		entry, err := ledgerTradeToEntry(userID, t)
 		if err != nil {
-			return nil, err
-		}
-		feePaise, err := repository.INRStringToPaise(t.FeeINRText)
-		if err != nil {
-			return nil, err
-		}
-
-		var typ calculator.LedgerEntryType
-		switch t.Kind {
-		case "BUY":
-			typ = calculator.LedgerEntryBuy
-		case "SELL":
-			typ = calculator.LedgerEntrySell
-		default:
-			continue
-		}
-
-		entry := calculator.LedgerEntry{
-			ID:            t.EntryID,
-			UserID:        userID,
-			Type:          typ,
-			Asset:         t.Asset,
-			Source:        t.Source,
-			Amount:        qty,
-			ValueINRPaise: valuePaise,
-			FeeINRPaise:   feePaise,
-			Timestamp:     t.OccurredAt.UTC(),
+			var invalid gofrhttp.ErrorInvalidParam
+			if errors.As(err, &invalid) {
+				continue
+			}
+			return 0, 0, err
 		}
 
 		if isIncomeEventType(t.TransactionType) {
@@ -130,20 +159,38 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 				EventType:   repository.IncomeEventType(t.TransactionType),
 				Asset:       t.Asset,
 				QtyText:     t.QtyText,
-				FMVPaise:    valuePaise,
+				FMVPaise:    entry.ValueINRPaise,
 				OccurredAt:  t.OccurredAt.UTC(),
 				ReferenceID: t.EntryID,
 				Source:      optionalStringPtr(t.Source),
 			}); err != nil {
-				return nil, err
+				return 0, 0, err
 			}
 		}
 
 		matches, um, err := engine.ApplyEntry(entry)
 		if err != nil {
-			return nil, err
+			return 0, 0, err
 		}
 		unmatched += len(um)
+
+		// Persist unmatched sells for reporting and for correct prior-proceeds
+		// lookups in incremental-mode logic.
+		if entry.Type == calculator.LedgerEntrySell && t.IsTaxable && len(um) > 0 {
+			for _, u := range um {
+				if err := h.repo.InsertUnmatchedSell(ctx, dbtx, repository.UnmatchedSellInsert{
+					UserID:        u.UserID,
+					Asset:         u.Asset,
+					SellEntryID:   u.SellEntryID,
+					OccurredAt:    u.Timestamp,
+					QtyText:       u.Quantity.FloatString(18),
+					ProceedsPaise: u.ProceedsINRPaise,
+					FeePaise:      u.FeeINRPaise,
+				}); err != nil {
+					return 0, 0, err
+				}
+			}
+		}
 
 		// Determine total TDS for this SELL (thresholded policy), then allocate
 		// proportionally across realized matches.
@@ -160,7 +207,7 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		// Non-taxable withdrawals consume lots but do not create realized gains.
 		if entry.Type == calculator.LedgerEntrySell && !t.IsTaxable {
 			if len(um) > 0 {
-				return nil, repository.ErrNotEnoughHoldings
+				return 0, 0, repository.ErrNotEnoughHoldings
 			}
 			continue
 		}
@@ -196,8 +243,17 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 				TaxPaise:       tax,
 				TDSPaise:       tds,
 			}); err != nil {
-				return nil, err
+				return 0, 0, err
 			}
+
+			// Maintain cached summaries by SELL year/month (to match incremental).
+			if err := h.repo.AddToSummary(
+				ctx, dbtx, userID, m.SellTimestamp,
+				m.ProceedsINRPaise, m.ProfitINRPaise, tax, tds,
+			); err != nil {
+				return 0, 0, err
+			}
+
 			if t.IsTaxable {
 				realized++
 			}
@@ -210,28 +266,24 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		rows := make([]repository.OpenLotRow, 0, len(lots))
 		for _, l := range lots {
 			rows = append(rows, repository.OpenLotRow{
-				BuyEntryID:        l.EntryID,
-				Asset:             as.Asset,
-				LotSource:         l.Source,
-				BuyOccurredAt:     l.Timestamp.UTC(),
-				QtyRemainingText:  l.QuantityRem.FloatString(18),
+				BuyEntryID:         l.EntryID,
+				Asset:              as.Asset,
+				LotSource:          l.Source,
+				BuyOccurredAt:      l.Timestamp.UTC(),
+				QtyRemainingText:   l.QuantityRem.FloatString(18),
 				CostRemainingPaise: l.CostRemINRPaise,
 			})
 		}
 		if err := h.repo.ReplaceOpenLots(ctx, dbtx, userID, as.Asset, as.Source, rows); err != nil {
-			return nil, err
+			return 0, 0, err
 		}
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 
-	return map[string]any{
-		"status":         "ok",
-		"realized_rows":  realized,
-		"unmatched_sells": unmatched,
-	}, nil
+	return realized, unmatched, nil
 }
 
 func optionalStringPtr(s string) *string {
@@ -405,24 +457,7 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 	format := ctx.Param("format")
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, map[string]any{
-			"date_of_acquisition": r.BuyOccurredAt.UTC().Format("2006-01-02"),
-			"date_of_transfer":    r.SellOccurredAt.UTC().Format("2006-01-02"),
-			"asset":               r.Asset,
-			"qty":                 r.MatchedQtyText,
-			"proceeds_inr_paise":  r.ProceedsPaise,
-			"cost_inr_paise":      r.CostPaise,
-			"gain_inr_paise":      r.ProfitPaise,
-			"tds_inr_paise":       r.TDSPaise,
-			"sell_tx_id":          r.SellEntryID,
-			"buy_tx_id":           r.BuyEntryID,
-			"sell_source":         r.SellSource,
-			"buy_source":          r.BuySource,
-			"sell_counterparty":   r.SellCounterparty,
-			"buy_counterparty":    r.BuyCounterparty,
-			"sell_group_id":       r.SellGroupID,
-			"buy_group_id":        r.BuyGroupID,
-		})
+		items = append(items, scheduleVDAItem(r))
 	}
 
 	if format == "csv" {
@@ -436,6 +471,35 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 		"currency": "INR_PAISE",
 		"items":    items,
 	}, nil
+}
+
+func scheduleVDAItem(r repository.ScheduleVDARow) map[string]any {
+	return map[string]any{
+		"date_of_acquisition":   r.BuyOccurredAt.UTC().Format("2006-01-02"),
+		"date_of_transfer":      r.SellOccurredAt.UTC().Format("2006-01-02"),
+		"asset":                 r.Asset,
+		"qty":                   r.MatchedQtyText,
+		"proceeds_inr_paise":    r.ProceedsPaise,
+		"cost_inr_paise":        r.CostPaise,
+		"fee_inr_paise":         r.FeePaise,
+		"gain_inr_paise":        r.ProfitPaise,
+		"tax_inr_paise":         r.TaxPaise,
+		"tds_inr_paise":         r.TDSPaise,
+		"sell_tx_id":            r.SellEntryID,
+		"buy_tx_id":             r.BuyEntryID,
+		"sell_source":           r.SellSource,
+		"buy_source":            r.BuySource,
+		"sell_counterparty":     r.SellCounterparty,
+		"buy_counterparty":      r.BuyCounterparty,
+		"sell_group_id":         r.SellGroupID,
+		"buy_group_id":          r.BuyGroupID,
+		"sell_order_id":         r.SellOrderID,
+		"buy_order_id":          r.BuyOrderID,
+		"sell_trade_id":         r.SellTradeID,
+		"buy_trade_id":          r.BuyTradeID,
+		"sell_transaction_type": r.SellTransactionType,
+		"buy_transaction_type":  r.BuyTransactionType,
+	}
 }
 
 func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error) {
@@ -460,6 +524,12 @@ func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error)
 		"buy_counterparty",
 		"sell_group_id",
 		"buy_group_id",
+		"sell_order_id",
+		"buy_order_id",
+		"sell_trade_id",
+		"buy_trade_id",
+		"sell_transaction_type",
+		"buy_transaction_type",
 	}); err != nil {
 		return nil, err
 	}
@@ -483,6 +553,12 @@ func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error)
 			r.BuyCounterparty,
 			r.SellGroupID,
 			r.BuyGroupID,
+			r.SellOrderID,
+			r.BuyOrderID,
+			r.SellTradeID,
+			r.BuyTradeID,
+			r.SellTransactionType,
+			r.BuyTransactionType,
 		}); err != nil {
 			return nil, err
 		}

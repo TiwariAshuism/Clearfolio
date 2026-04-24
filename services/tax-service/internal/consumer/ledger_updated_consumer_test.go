@@ -1,7 +1,6 @@
 package consumer
 
 import (
-	"math/big"
 	"testing"
 	"time"
 

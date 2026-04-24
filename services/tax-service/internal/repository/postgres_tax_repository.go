@@ -694,6 +694,8 @@ type LedgerTrade struct {
 	IsTaxable    bool
 	Source       string
 	Counterparty string
+	OrderID      string
+	TradeID      string
 	QtyText      string
 	ValueINRText string
 	FeeINRText   string
@@ -712,15 +714,7 @@ type LedgerTrade struct {
 //   are ignored by excluding groups that have both directions.
 func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]LedgerTrade, error) {
 	rows, err := r.pool.Query(ctx, `
-		WITH fee_by_group AS (
-			SELECT user_id,
-			       group_id,
-			       COALESCE(SUM(value_in_inr), 0)::text AS fee_in_inr
-			FROM ledger_entries
-			WHERE user_id = $1 AND entry_type = 'FEE'
-			GROUP BY user_id, group_id
-		),
-		group_flags AS (
+		WITH group_flags AS (
 			SELECT user_id,
 			       group_id,
 			       BOOL_OR(asset = 'INR') AS has_inr,
@@ -729,39 +723,82 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			FROM ledger_entries
 			WHERE user_id = $1
 			GROUP BY user_id, group_id
+		),
+		classified AS (
+			SELECT le.reference_id AS entry_id,
+			       le.user_id,
+			       le.asset,
+			       le.entry_type,
+			       COALESCE(le.metadata->>'transaction_type', CASE
+			           WHEN gf.has_inr = true AND le.entry_type = 'INFLOW' THEN 'BUY'
+			           WHEN gf.has_inr = true AND le.entry_type = 'OUTFLOW' THEN 'SELL'
+			           WHEN gf.has_inr = false AND gf.has_outflow = false AND le.entry_type = 'INFLOW' THEN 'DEPOSIT'
+			           WHEN gf.has_inr = false AND gf.has_inflow = false AND le.entry_type = 'OUTFLOW' THEN 'WITHDRAWAL'
+			           ELSE le.entry_type
+			       END) AS transaction_type,
+			       CASE
+			         WHEN COALESCE(le.metadata->>'transaction_type', '') IN ('SWAP', 'GIFT')
+			           THEN CASE
+			             WHEN le.entry_type = 'INFLOW' THEN 'BUY'
+			             WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
+			           END
+			         WHEN COALESCE(le.metadata->>'transaction_type', '') = 'SPEND' THEN 'SELL'
+			         WHEN le.entry_type = 'INFLOW' THEN 'BUY'
+			         WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
+			       END AS kind,
+			       CASE
+			         WHEN COALESCE(le.metadata->>'transaction_type', CASE
+			           WHEN gf.has_inr = true AND le.entry_type = 'INFLOW' THEN 'BUY'
+			           WHEN gf.has_inr = true AND le.entry_type = 'OUTFLOW' THEN 'SELL'
+			           WHEN gf.has_inr = false AND gf.has_outflow = false AND le.entry_type = 'INFLOW' THEN 'DEPOSIT'
+			           WHEN gf.has_inr = false AND gf.has_inflow = false AND le.entry_type = 'OUTFLOW' THEN 'WITHDRAWAL'
+			           ELSE le.entry_type
+			         END) IN ('SELL', 'SPEND')
+			           THEN TRUE
+			         WHEN COALESCE(le.metadata->>'transaction_type', '') = 'SWAP' AND le.entry_type = 'OUTFLOW'
+			           THEN TRUE
+			         ELSE FALSE
+			       END AS is_taxable,
+			       COALESCE(le.source, '') AS source,
+			       COALESCE(le.counterparty, '') AS counterparty,
+			       COALESCE(le.metadata->>'order_id', '') AS order_id,
+			       COALESCE(le.metadata->>'trade_id', '') AS trade_id,
+			       le.amount::text AS qty,
+			       COALESCE(le.value_in_inr, 0)::text AS value_in_inr,
+			       '0' AS fee_in_inr,
+			       le.occurred_at,
+			       gf.has_inr,
+			       gf.has_inflow,
+			       gf.has_outflow
+			FROM ledger_entries le
+			JOIN group_flags gf
+			  ON gf.user_id = le.user_id AND gf.group_id = le.group_id
+			WHERE le.user_id = $1
+			  AND le.asset <> 'INR'
+			  AND le.entry_type IN ('INFLOW', 'OUTFLOW')
 		)
-		SELECT le.reference_id AS entry_id,
-		       le.user_id,
-		       le.asset,
-		       COALESCE(le.metadata->>'transaction_type', CASE
-		           WHEN gf.has_inr = true AND le.entry_type = 'INFLOW' THEN 'BUY'
-		           WHEN gf.has_inr = true AND le.entry_type = 'OUTFLOW' THEN 'SELL'
-		           WHEN gf.has_inr = false AND gf.has_outflow = false AND le.entry_type = 'INFLOW' THEN 'DEPOSIT'
-		           WHEN gf.has_inr = false AND gf.has_inflow = false AND le.entry_type = 'OUTFLOW' THEN 'WITHDRAWAL'
-		           ELSE le.entry_type
-		       END) AS transaction_type,
-		       CASE
-		         WHEN le.entry_type = 'INFLOW' THEN 'BUY'
-		         WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
-		       END AS kind,
-		       gf.has_inr AS is_taxable,
-		       COALESCE(le.source, '') AS source,
-		       COALESCE(le.counterparty, '') AS counterparty,
-		       le.amount::text AS qty,
-		       COALESCE(le.value_in_inr, 0)::text AS value_in_inr,
-		       COALESCE(fg.fee_in_inr, '0') AS fee_in_inr,
-		       le.occurred_at
-		FROM ledger_entries le
-		JOIN group_flags gf
-		  ON gf.user_id = le.user_id AND gf.group_id = le.group_id
-		LEFT JOIN fee_by_group fg
-		  ON fg.user_id = le.user_id AND fg.group_id = le.group_id
-		WHERE le.user_id = $1
-		  AND le.asset <> 'INR'
-		  AND le.entry_type IN ('INFLOW', 'OUTFLOW')
-		  -- Exclude internal transfer groups (no INR, but both directions present).
-		  AND NOT (gf.has_inr = false AND gf.has_inflow = true AND gf.has_outflow = true)
-		ORDER BY le.occurred_at ASC, le.reference_id ASC
+		SELECT entry_id,
+		       user_id,
+		       asset,
+		       transaction_type,
+		       kind,
+		       is_taxable,
+		       source,
+		       counterparty,
+		       order_id,
+		       trade_id,
+		       qty,
+		       value_in_inr,
+		       fee_in_inr,
+		       occurred_at
+		FROM classified
+		WHERE NOT (
+			has_inr = false
+			AND has_inflow = true
+			AND has_outflow = true
+			AND transaction_type NOT IN ('SWAP', 'GIFT')
+		)
+		ORDER BY occurred_at ASC, entry_id ASC
 	`, userID)
 	if err != nil {
 		return nil, err
@@ -780,6 +817,8 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			&t.IsTaxable,
 			&t.Source,
 			&t.Counterparty,
+			&t.OrderID,
+			&t.TradeID,
 			&t.QtyText,
 			&t.ValueINRText,
 			&t.FeeINRText,
@@ -964,6 +1003,12 @@ type ScheduleVDARow struct {
 	BuyCounterparty  string
 	SellGroupID     string
 	BuyGroupID      string
+	SellOrderID     string
+	BuyOrderID      string
+	SellTradeID     string
+	BuyTradeID      string
+	SellTransactionType string
+	BuyTransactionType  string
 }
 
 func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit int) ([]RealizedRow, error) {
@@ -1104,7 +1149,13 @@ func (r *TaxRepository) ListScheduleVDAInRange(
 		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_counterparty,
 		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_counterparty,
 		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_group_id,
-		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_group_id
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_group_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'order_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_order_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'trade_id') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_trade_id,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_transaction_type,
+		       COALESCE((SELECT MAX(le.metadata->>'transaction_type') FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_transaction_type
 		FROM realized_gains rg
 		WHERE rg.user_id = $1
 		  AND rg.sell_occurred_at >= $2
@@ -1139,6 +1190,12 @@ func (r *TaxRepository) ListScheduleVDAInRange(
 			&rr.BuyCounterparty,
 			&rr.SellGroupID,
 			&rr.BuyGroupID,
+			&rr.SellOrderID,
+			&rr.BuyOrderID,
+			&rr.SellTradeID,
+			&rr.BuyTradeID,
+			&rr.SellTransactionType,
+			&rr.BuyTransactionType,
 		); err != nil {
 			return nil, err
 		}

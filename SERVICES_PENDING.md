@@ -21,6 +21,7 @@ This file tracks **what’s still pending across all services** in this repo, or
 - [ ] **Price Service**: optionally produce `price.updated` events for downstream auto-refresh (portfolio/insights).
 
 - [ ] **Pipeline/Tax/Ledger**: add cross-service integration tests (compose-based) for end-to-end ingest → ledger update → tax calc.
+- [x] **Tax Service**: add recompute vs incremental golden parity tests for fee/TDS policies (ordering, FY boundary, unmatched sells).
 
 ## P2 — Nice to have (product extensions)
 

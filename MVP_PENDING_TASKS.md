@@ -29,12 +29,15 @@ Ship a trustworthy backend-driven MVP where a user can:
 
 ### 1. Lock Tax Product Policy
 
-- [ ] Write `TAX_ASSUMPTIONS.md`
+- [x] Write `TAX_ASSUMPTIONS.md`
 - [ ] Confirm and document fee treatment under 115BBH
 - [ ] Confirm whether MVP TDS is:
   - estimated only
   - or reconciled from imported actual deductions
 - [ ] Document supported event types vs deferred event types
+
+Implementation coverage:
+- [x] Add recompute vs incremental parity tests for fee/TDS policies (fee-by-group, ordering, FY boundary, unmatched proceeds).
 
 Definition of done:
 - product and code behavior match
@@ -59,7 +62,7 @@ Definition of done:
 
 ### 3. Finish Schedule VDA For Real Export Use
 
-- [ ] Add CSV output mode
+- [x] Add CSV output mode
 - [ ] Include richer fields where available:
   - source / exchange
   - sell tx id
@@ -69,7 +72,7 @@ Definition of done:
   - cost
   - gain
   - TDS
-- [ ] Add fixture-based tests for output shape
+- [x] Add fixture-based tests for output shape
 
 Definition of done:
 - frontend or operations can use the output directly for export/download
