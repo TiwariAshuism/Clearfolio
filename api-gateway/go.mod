@@ -4,6 +4,10 @@ go 1.25.3
 
 require github.com/gin-gonic/gin v1.12.0
 
+require golang.org/x/time v0.12.0
+
+require github.com/prometheus/client_golang v1.23.2
+
 require (
 	github.com/bytedance/gopkg v0.1.3 // indirect
 	github.com/bytedance/sonic v1.15.0 // indirect

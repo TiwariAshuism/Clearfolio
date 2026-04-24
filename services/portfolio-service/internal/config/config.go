@@ -56,6 +56,19 @@ func LoadConfig() (*Config, error) {
 		return nil, err
 	}
 
+	// Viper's AutomaticEnv does not reliably populate Unmarshal for env-only
+	// values unless they were also set in the internal settings map. Read the
+	// auth-critical fields explicitly.
+	if cfg.JWTSecret == "" {
+		cfg.JWTSecret = viper.GetString("JWT_SECRET")
+	}
+	if cfg.JWTIssuer == "" {
+		cfg.JWTIssuer = viper.GetString("JWT_ISSUER")
+	}
+	if cfg.JWTAudience == "" {
+		cfg.JWTAudience = viper.GetString("JWT_AUDIENCE")
+	}
+
 	if cfg.DBURL == "" {
 		cfg.DBURL = fmt.Sprintf(
 			"postgres://%s:%s@%s:%s/%s?sslmode=disable",

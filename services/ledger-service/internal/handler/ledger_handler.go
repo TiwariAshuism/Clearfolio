@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/cache"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/repository/ledgersql"
@@ -19,11 +20,12 @@ import (
 )
 
 type LedgerHandler struct {
-	repo *repository.LedgerRepository
+	repo  *repository.LedgerRepository
+	books *cache.BooksCache
 }
 
-func NewLedgerHandler(repo *repository.LedgerRepository) *LedgerHandler {
-	return &LedgerHandler{repo: repo}
+func NewLedgerHandler(repo *repository.LedgerRepository, booksCache *cache.BooksCache) *LedgerHandler {
+	return &LedgerHandler{repo: repo, books: booksCache}
 }
 
 func toHTTPError(err error, entity string, entityID string) error {
@@ -122,6 +124,10 @@ func (h *LedgerHandler) IngestTransaction(ctx *gofr.Context) (interface{}, error
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+
+	if h.books != nil {
+		h.books.InvalidateUser(ctx, fmt.Sprintf("%d", userID))
 	}
 
 	return map[string]any{"status": "ok"}, nil
@@ -774,6 +780,19 @@ func (h *LedgerHandler) BooksSummary(ctx *gofr.Context) (interface{}, error) {
 	filters := parseBooksFilters(ctx)
 
 	userIDStr := fmt.Sprintf("%d", userID)
+
+	fromKey := ""
+	toKey := ""
+	if from != nil && to != nil {
+		fromKey = from.Format(time.RFC3339)
+		toKey = to.Format(time.RFC3339)
+	}
+	if h.books != nil {
+		if cached, ok := h.books.Get(ctx, userIDStr, bucket, fromKey, toKey, filters.asset, filters.source); ok {
+			return *cached, nil
+		}
+	}
+
 	items, err := h.listEntriesForRange(ctx, userIDStr, from, to)
 	if err != nil {
 		return nil, err
@@ -805,6 +824,16 @@ func (h *LedgerHandler) BooksSummary(ctx *gofr.Context) (interface{}, error) {
 		resp.From = from.Format(time.RFC3339)
 		resp.To = to.Format(time.RFC3339)
 	}
+
+	payload := map[string]any{}
+	b, err := json.Marshal(resp)
+	if err == nil {
+		_ = json.Unmarshal(b, &payload)
+		if h.books != nil {
+			h.books.Set(ctx, userIDStr, bucket, fromKey, toKey, filters.asset, filters.source, payload)
+		}
+	}
+
 	return resp, nil
 }
 

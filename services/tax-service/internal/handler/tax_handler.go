@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/calculator"
+	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/cache"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/rules"
@@ -23,6 +24,7 @@ import (
 type TaxHandler struct {
 	repo  *repository.TaxRepository
 	rules *rules.IndiaVDA
+	cache *cache.SummaryCache
 
 	// ScheduleVDAIncludeLossRows controls whether Schedule VDA exports include
 	// rows with negative profit. Default true to preserve existing behavior.
@@ -32,9 +34,10 @@ type TaxHandler struct {
 	DeductSellFee bool
 }
 
-func NewTaxHandler(repo *repository.TaxRepository, ruleEngine *rules.IndiaVDA) *TaxHandler {
+func NewTaxHandler(repo *repository.TaxRepository, ruleEngine *rules.IndiaVDA, summaryCache *cache.SummaryCache) *TaxHandler {
 	return &TaxHandler{
 		repo: repo, rules: ruleEngine,
+		cache: summaryCache,
 		ScheduleVDAIncludeLossRows: true,
 		DeductSellFee:              true,
 	}
@@ -118,6 +121,10 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 	realized, unmatched, err := h.RecomputeUserInternal(ctx.Context, userID)
 	if err != nil {
 		return nil, err
+	}
+
+	if h.cache != nil {
+		h.cache.InvalidateUser(ctx.Context, userID)
 	}
 
 	return map[string]any{
@@ -343,11 +350,18 @@ func (h *TaxHandler) YearlySummary(ctx *gofr.Context) (interface{}, error) {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"basis"}}
 	}
 
+	if h.cache != nil {
+		if cached, ok := h.cache.Get(ctx, userID, "yearly", year, basis); ok {
+			return cached, nil
+		}
+	}
+
 	row, err := h.repo.SummaryInRange(ctx, userID, from, to)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
+
+	payload := map[string]any{
 		"year":             year,
 		"basis":            basis,
 		"from":             from.Format("2006-01-02"),
@@ -357,7 +371,13 @@ func (h *TaxHandler) YearlySummary(ctx *gofr.Context) (interface{}, error) {
 		"total_tax":        row.TaxPaise,
 		"total_tds":        row.TDSPaise,
 		"currency":         "INR_PAISE",
-	}, nil
+	}
+
+	if h.cache != nil {
+		h.cache.Set(ctx, userID, "yearly", year, basis, payload)
+	}
+
+	return payload, nil
 }
 
 func (h *TaxHandler) MonthlySummary(ctx *gofr.Context) (interface{}, error) {
@@ -391,6 +411,12 @@ func (h *TaxHandler) MonthlySummary(ctx *gofr.Context) (interface{}, error) {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"basis"}}
 	}
 
+	if h.cache != nil {
+		if cached, ok := h.cache.Get(ctx, userID, "monthly", year, basis); ok {
+			return cached, nil
+		}
+	}
+
 	rows, err := h.repo.MonthlySummaryInRange(ctx, userID, from, to)
 	if err != nil {
 		return nil, err
@@ -406,13 +432,19 @@ func (h *TaxHandler) MonthlySummary(ctx *gofr.Context) (interface{}, error) {
 			"currency":      "INR_PAISE",
 		})
 	}
-	return map[string]any{
+	payload := map[string]any{
 		"year":    year,
 		"basis":   basis,
 		"from":    from.Format("2006-01-02"),
 		"to":      to.Add(-time.Nanosecond).Format("2006-01-02"),
 		"months":  out,
-	}, nil
+	}
+
+	if h.cache != nil {
+		h.cache.Set(ctx, userID, "monthly", year, basis, payload)
+	}
+
+	return payload, nil
 }
 
 func (h *TaxHandler) ListRealized(ctx *gofr.Context) (interface{}, error) {

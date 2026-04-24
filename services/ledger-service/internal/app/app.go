@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
+	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/cache"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/config"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/consumer"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/events"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/handler"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/ledger-service/internal/repository"
+	sharedcache "github.com/ashutoshkumar/crypto-app/shared/cache"
 	"github.com/ashutoshkumar/crypto-app/shared/db"
 	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"gofr.dev/pkg/gofr"
@@ -39,7 +42,25 @@ func Run() error {
 	jwtManager := utils.NewJWTManager(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTExpiration, cfg.JWTAudience)
 
 	ledgerRepo := repository.NewPostgresLedgerRepository(dbPool)
-	ledgerHandler := handler.NewLedgerHandler(ledgerRepo)
+	var booksCache *cache.BooksCache
+	redisAddr := cfg.RedisAddr
+	if redisAddr == "" && cfg.RedisHost != "" {
+		redisAddr = cfg.RedisHost + ":" + cfg.RedisPort
+	}
+	if redisAddr != "" {
+		rdb, err := sharedcache.NewRedisClient(context.Background(), sharedcache.RedisOptions{
+			Addr:     redisAddr,
+			Password: cfg.RedisPassword,
+			DB:       cfg.RedisDB,
+		})
+		if err == nil {
+			defer func() { _ = rdb.Close() }()
+			booksCache = cache.NewBooksCache(rdb, 15*time.Second)
+		} else {
+			slog.Default().Warn("redis disabled", "err", err)
+		}
+	}
+	ledgerHandler := handler.NewLedgerHandler(ledgerRepo, booksCache)
 
 	// Kafka consumer for pipeline -> ledger ingestion.
 	slogJSON := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))

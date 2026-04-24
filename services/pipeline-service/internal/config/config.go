@@ -10,6 +10,7 @@ import (
 
 type Config struct {
 	HTTPPort        string        `mapstructure:"HTTP_PORT"`
+	MetricsPort     string        `mapstructure:"METRICS_PORT"`
 	DBHost          string        `mapstructure:"DB_HOST"`
 	DBPort          string        `mapstructure:"DB_PORT"`
 	DBUser          string        `mapstructure:"DB_USER"`
@@ -43,6 +44,7 @@ func LoadConfig() (*Config, error) {
 	}
 
 	v.SetDefault("HTTP_PORT", "8083")
+	v.SetDefault("METRICS_PORT", "2123")
 	v.SetDefault("DB_HOST", "localhost")
 	v.SetDefault("DB_PORT", "5432")
 	v.SetDefault("DB_USER", "user")
@@ -72,6 +74,7 @@ func LoadConfig() (*Config, error) {
 
 	cfg := Config{
 		HTTPPort: sanitizeEnvString(v.GetString("HTTP_PORT")),
+		MetricsPort: sanitizeEnvString(v.GetString("METRICS_PORT")),
 		DBHost:   sanitizeEnvString(v.GetString("DB_HOST")),
 		DBPort:   sanitizeEnvString(v.GetString("DB_PORT")),
 		DBUser:   sanitizeEnvString(v.GetString("DB_USER")),

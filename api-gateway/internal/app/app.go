@@ -1,12 +1,24 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net"
+	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"golang.org/x/time/rate"
 )
 
 func proxyFromEnv(envKey string, fallback string) (*url.URL, *httputil.ReverseProxy, error) {
@@ -18,11 +30,60 @@ func proxyFromEnv(envKey string, fallback string) (*url.URL, *httputil.ReversePr
 	if err != nil {
 		return nil, nil, err
 	}
-	return targetURL, httputil.NewSingleHostReverseProxy(targetURL), nil
+	proxy := httputil.NewSingleHostReverseProxy(targetURL)
+	proxy.Transport = &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   3 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          256,
+		MaxIdleConnsPerHost:   64,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+	}
+	proxy.ErrorHandler = func(rw http.ResponseWriter, req *http.Request, err error) {
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(status)
+		_, _ = rw.Write([]byte(`{"error":"upstream request failed"}` + "\n"))
+	}
+	return targetURL, proxy, nil
 }
 
 func Run() error {
 	router := gin.Default()
+
+	reqsTotal := promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_http_requests_total",
+		Help: "Total HTTP requests handled by the API gateway.",
+	}, []string{"method", "path", "status"})
+	reqDuration := promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "gateway_http_request_duration_seconds",
+		Help:    "HTTP request latency distributions for API gateway.",
+		Buckets: prometheus.DefBuckets,
+	}, []string{"method", "path"})
+
+	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
+
+	// Edge guardrails: avoid overload during launch bursts.
+	router.Use(requestTimeout(15 * time.Second))
+	router.Use(requestMetrics(reqsTotal, reqDuration))
+	router.Use(rateLimitByPrefix(map[string]rateLimitConfig{
+		"/api/v1/auth":        {RPS: 25, Burst: 50},
+		"/internal/pipeline":  {RPS: 10, Burst: 20},
+		"/api/v1/pipeline":    {RPS: 20, Burst: 40},
+		"/internal/tax":       {RPS: 5, Burst: 10},
+		"/internal/price":     {RPS: 5, Burst: 10},
+		"/api/v1/price":       {RPS: 50, Burst: 100},
+		"/api/v1/prices":      {RPS: 50, Burst: 100},
+	}))
 
 	userServiceURL, userProxy, err := proxyFromEnv("USER_SERVICE_URL", "http://localhost:8081")
 	if err != nil {
@@ -81,6 +142,7 @@ func Run() error {
 	// Streaming CSV upload endpoint is served by a separate HTTP server.
 	// Register this exact path before the wildcard to avoid gin route conflicts.
 	router.Any("/internal/pipeline/csv/upload", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 25<<20) // 25 MiB
 		pipelineUploadProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
@@ -88,12 +150,15 @@ func Run() error {
 	// with a more specific route like `/internal/pipeline/csv/upload`.
 	// Keep internal pipeline routing explicit to allow the separate upload server.
 	router.Any("/internal/pipeline/binance/trade", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 1<<20) // 1 MiB
 		pipelineProxy.ServeHTTP(c.Writer, c.Request)
 	})
 	router.Any("/internal/pipeline/csv/trades", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 5<<20) // 5 MiB
 		pipelineProxy.ServeHTTP(c.Writer, c.Request)
 	})
 	router.Any("/internal/pipeline/ingest", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 1<<20) // 1 MiB
 		pipelineProxy.ServeHTTP(c.Writer, c.Request)
 	})
 	router.Any("/api/v1/pipeline/*path", func(c *gin.Context) {
@@ -105,6 +170,7 @@ func Run() error {
 		taxProxy.ServeHTTP(c.Writer, c.Request)
 	})
 	router.Any("/internal/tax/*path", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 2<<20) // 2 MiB
 		taxProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
@@ -140,6 +206,7 @@ func Run() error {
 		priceProxy.ServeHTTP(c.Writer, c.Request)
 	})
 	router.Any("/internal/price/*path", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 1<<20) // 1 MiB
 		priceProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
@@ -155,5 +222,135 @@ func Run() error {
 		"portfolio=", portfolioServiceURL.String(),
 		"price=", priceServiceURL.String(),
 	)
-	return router.Run(":8080")
+
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           router,
+		ReadTimeout:       10 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      20 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	return srv.ListenAndServe()
+}
+
+type rateLimitConfig struct {
+	RPS   float64
+	Burst int
+}
+
+func requestMetrics(
+	reqsTotal *prometheus.CounterVec,
+	reqDuration *prometheus.HistogramVec,
+) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		path := c.FullPath()
+		if path == "" {
+			path = c.Request.URL.Path
+		}
+		c.Next()
+
+		status := c.Writer.Status()
+		reqsTotal.WithLabelValues(c.Request.Method, path, fmt.Sprintf("%d", status)).Inc()
+		reqDuration.WithLabelValues(c.Request.Method, path).Observe(time.Since(start).Seconds())
+	}
+}
+
+func rateLimitByPrefix(prefixes map[string]rateLimitConfig) gin.HandlerFunc {
+	type limiter struct {
+		mu   sync.Mutex
+		byIP map[string]*rate.Limiter
+		cfg  rateLimitConfig
+	}
+
+	compiled := make([]struct {
+		prefix string
+		lim    *limiter
+	}, 0, len(prefixes))
+	for prefix, cfg := range prefixes {
+		c := cfg
+		if c.RPS <= 0 {
+			c.RPS = 10
+		}
+		if c.Burst <= 0 {
+			c.Burst = 20
+		}
+		compiled = append(compiled, struct {
+			prefix string
+			lim    *limiter
+		}{
+			prefix: prefix,
+			lim: &limiter{
+				byIP: make(map[string]*rate.Limiter),
+				cfg:  c,
+			},
+		})
+	}
+
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		var target *limiter
+		for _, entry := range compiled {
+			if strings.HasPrefix(path, entry.prefix) {
+				target = entry.lim
+				break
+			}
+		}
+		if target == nil {
+			c.Next()
+			return
+		}
+
+		ip := clientIPFromRequest(c.Request)
+		target.mu.Lock()
+		lim, ok := target.byIP[ip]
+		if !ok {
+			lim = rate.NewLimiter(rate.Limit(target.cfg.RPS), target.cfg.Burst)
+			target.byIP[ip] = lim
+		}
+		target.mu.Unlock()
+
+		if !lim.Allow() {
+			c.Header("Retry-After", "1")
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"error": "rate limit exceeded",
+			})
+			return
+		}
+
+		c.Next()
+	}
+}
+
+func requestTimeout(d time.Duration) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), d)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	}
+}
+
+func limitRequestBodyBytes(c *gin.Context, maxBytes int64) {
+	if maxBytes <= 0 || c.Request.Body == nil {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+}
+
+func clientIPFromRequest(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		return strings.TrimSpace(parts[0])
+	}
+	if xrip := r.Header.Get("X-Real-IP"); xrip != "" {
+		return strings.TrimSpace(xrip)
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }

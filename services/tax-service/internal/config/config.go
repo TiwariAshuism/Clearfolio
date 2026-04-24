@@ -15,6 +15,11 @@ type Config struct {
 	DBPassword      string        `mapstructure:"DB_PASSWORD"`
 	DBName          string        `mapstructure:"DB_NAME"`
 	DBURL           string        `mapstructure:"DB_URL"`
+	RedisHost       string        `mapstructure:"REDIS_HOST"`
+	RedisPort       string        `mapstructure:"REDIS_PORT"`
+	RedisPassword   string        `mapstructure:"REDIS_PASSWORD"`
+	RedisDB         int           `mapstructure:"REDIS_DB"`
+	RedisAddr       string        `mapstructure:"REDIS_ADDR"`
 	JWTSecret       string        `mapstructure:"JWT_SECRET"`
 	JWTIssuer       string        `mapstructure:"JWT_ISSUER"`
 	JWTAudience     string        `mapstructure:"JWT_AUDIENCE"`
@@ -49,6 +54,11 @@ func LoadConfig() (*Config, error) {
 	v.SetDefault("DB_USER", "user")
 	v.SetDefault("DB_PASSWORD", "password")
 	v.SetDefault("DB_NAME", "crypto_db")
+	v.SetDefault("REDIS_HOST", "")
+	v.SetDefault("REDIS_PORT", "6379")
+	v.SetDefault("REDIS_PASSWORD", "")
+	v.SetDefault("REDIS_DB", 0)
+	v.SetDefault("REDIS_ADDR", "")
 	v.SetDefault("JWT_EXPIRATION", "24h")
 	v.SetDefault("CONSUMER_GROUP", "tax-service")
 	v.SetDefault("TDS_MODE", "thresholded")
@@ -72,6 +82,11 @@ func LoadConfig() (*Config, error) {
 		DBPassword: v.GetString("DB_PASSWORD"),
 		DBName:     v.GetString("DB_NAME"),
 		DBURL:      v.GetString("DB_URL"),
+		RedisHost:     v.GetString("REDIS_HOST"),
+		RedisPort:     v.GetString("REDIS_PORT"),
+		RedisPassword: v.GetString("REDIS_PASSWORD"),
+		RedisDB:       v.GetInt("REDIS_DB"),
+		RedisAddr:     v.GetString("REDIS_ADDR"),
 
 		JWTSecret:     v.GetString("JWT_SECRET"),
 		JWTIssuer:     v.GetString("JWT_ISSUER"),

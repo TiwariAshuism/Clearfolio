@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/cache"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/config"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/consumer"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/handler"
@@ -15,6 +16,7 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/rules"
+	sharedcache "github.com/ashutoshkumar/crypto-app/shared/cache"
 	"github.com/ashutoshkumar/crypto-app/shared/db"
 	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"gofr.dev/pkg/gofr"
@@ -50,6 +52,24 @@ func Run() error {
 	}))
 
 	repo := repository.NewPostgresTaxRepository(dbPool)
+	var summaryCache *cache.SummaryCache
+	redisAddr := cfg.RedisAddr
+	if redisAddr == "" && cfg.RedisHost != "" {
+		redisAddr = cfg.RedisHost + ":" + cfg.RedisPort
+	}
+	if redisAddr != "" {
+		rdb, err := sharedcache.NewRedisClient(context.Background(), sharedcache.RedisOptions{
+			Addr:     redisAddr,
+			Password: cfg.RedisPassword,
+			DB:       cfg.RedisDB,
+		})
+		if err == nil {
+			defer func() { _ = rdb.Close() }()
+			summaryCache = cache.NewSummaryCache(rdb, 30*time.Second)
+		} else {
+			log.Warn("redis disabled", "err", err)
+		}
+	}
 	tdsPolicy := rules.DefaultTDSPolicy()
 	tdsPolicy.Mode = rules.TDSPolicyMode(cfg.TDSMode)
 	tdsPolicy.BuyerCategory = rules.BuyerCategory(cfg.TDSBuyerCategory)
@@ -61,7 +81,7 @@ func Run() error {
 		MaxPerDay:   10,
 	})
 
-	h := handler.NewTaxHandler(repo, ruleEngine)
+	h := handler.NewTaxHandler(repo, ruleEngine, summaryCache)
 	h.ScheduleVDAIncludeLossRows = cfg.ScheduleVDAIncludeLossRows
 	h.DeductSellFee = cfg.DeductSellFee
 

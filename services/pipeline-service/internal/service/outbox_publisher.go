@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
+	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/metrics"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/repository"
 )
 
@@ -16,9 +17,10 @@ type OutboxPublisher struct {
 	log       *slog.Logger
 	interval  time.Duration
 	batchSize int32
+	metrics   *metrics.OutboxMetrics
 }
 
-func NewOutboxPublisher(repo *repository.Repository, publisher *events.KafkaWriterPublisher, interval time.Duration, batchSize int) *OutboxPublisher {
+func NewOutboxPublisher(repo *repository.Repository, publisher *events.KafkaWriterPublisher, interval time.Duration, batchSize int, m *metrics.OutboxMetrics) *OutboxPublisher {
 	if batchSize <= 0 {
 		batchSize = 50
 	}
@@ -31,6 +33,7 @@ func NewOutboxPublisher(repo *repository.Repository, publisher *events.KafkaWrit
 		log:       slog.Default(),
 		interval:  interval,
 		batchSize: int32(batchSize),
+		metrics:   m,
 	}
 }
 
@@ -54,6 +57,9 @@ func (o *OutboxPublisher) drainOnce(ctx context.Context) {
 		o.log.Warn("outbox list failed", "err", err)
 		return
 	}
+	if o.metrics != nil {
+		o.metrics.Pending.Set(float64(len(items)))
+	}
 
 	for _, it := range items {
 		err := o.publisher.Publish(ctx, it.Topic, it.MessageKey, it.Payload)
@@ -63,9 +69,15 @@ func (o *OutboxPublisher) drainOnce(ctx context.Context) {
 				return
 			}
 			_ = o.repo.MarkOutboxFailed(ctx, it.ID, err.Error())
+			if o.metrics != nil {
+				o.metrics.Failed.WithLabelValues(it.Topic).Inc()
+			}
 			continue
 		}
 		_ = o.repo.MarkOutboxPublished(ctx, it.ID)
+		if o.metrics != nil {
+			o.metrics.Published.WithLabelValues(it.Topic).Inc()
+		}
 	}
 }
 

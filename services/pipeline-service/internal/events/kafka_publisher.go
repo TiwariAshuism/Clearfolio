@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"time"
 	"strings"
 
 	"github.com/segmentio/kafka-go"
@@ -20,8 +21,14 @@ func NewKafkaWriterPublisher(brokers []string) *KafkaWriterPublisher {
 
 	return &KafkaWriterPublisher{
 		w: &kafka.Writer{
-			Addr:     kafka.TCP(brokers...),
-			Balancer: &kafka.LeastBytes{},
+			Addr:         kafka.TCP(brokers...),
+			Balancer:     &kafka.LeastBytes{},
+			BatchTimeout: 200 * time.Millisecond,
+			BatchSize:    100,
+			RequiredAcks: kafka.RequireOne,
+			MaxAttempts:  3,
+			WriteTimeout: 5 * time.Second,
+			ReadTimeout:  5 * time.Second,
 		},
 	}
 }

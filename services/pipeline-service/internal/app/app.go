@@ -12,6 +12,7 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/handler"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/middleware"
+	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/metrics"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/normalizer"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/service"
@@ -48,8 +49,18 @@ func Run() error {
 	}
 	jsonPub := events.NewJSONEventPublisher(kafkaPub)
 
+	// Prometheus metrics.
+	outboxMetrics := metrics.NewOutboxMetrics(nil)
+	go func() {
+		addr := ":" + cfg.MetricsPort
+		slogJSON.Info("metrics server listening", "addr", addr)
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", metrics.Handler())
+		_ = http.ListenAndServe(addr, mux)
+	}()
+
 	// Outbox worker.
-	outbox := service.NewOutboxPublisher(repo, kafkaPub, cfg.OutboxInterval, cfg.OutboxBatchSize)
+	outbox := service.NewOutboxPublisher(repo, kafkaPub, cfg.OutboxInterval, cfg.OutboxBatchSize, outboxMetrics)
 	go outbox.Run(context.Background())
 
 	assetRates := map[string]float64{}
@@ -80,6 +91,8 @@ func Run() error {
 
 	app.UseMiddleware(
 		gofrhttp.Middleware(middleware.RequestID()),
+		gofrhttp.Middleware(middleware.InternalRateLimit(10, 20)),
+		gofrhttp.Middleware(middleware.BodyLimit(0)),
 		gofrhttp.Middleware(middleware.JWTHTTPMiddleware(jwtManager)),
 	)
 
