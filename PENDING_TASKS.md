@@ -12,13 +12,6 @@
 These are implementation gaps called out in `BACKEND_LEFTOVERS.md` and kept here
 so planning doesn’t split across multiple files.
 
-### **Schedule VDA / ITR export (policy + schema lock)**
-- [ ] Define/lock stable export schema (JSON + CSV)
-
-### **Transfers / deposits / withdrawals reconciliation**
-- [ ] Implement non-taxable internal transfer handling without creating false BUY/SELL
-- [ ] Track lot source (exchange/wallet/account) if needed for accurate matching
-
 ### **Canonical money/quantity typing**
 - [ ] Ensure pipeline canonical payload stays decimal-string + paise based end-to-end (no float64 drift)
 

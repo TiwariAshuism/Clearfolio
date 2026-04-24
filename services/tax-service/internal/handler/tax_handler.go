@@ -588,6 +588,8 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 	}
 
 	return map[string]any{
+		"schema_version": "v1",
+		"format":         "json",
 		"fy":       fy,
 		"from":     from.Format("2006-01-02"),
 		"to":       to.Add(-time.Nanosecond).Format("2006-01-02"),
