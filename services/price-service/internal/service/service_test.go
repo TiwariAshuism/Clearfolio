@@ -47,6 +47,19 @@ func (s stubProvider) GetPrice(ctx context.Context, asset string) (provider.Pric
 	return s.fn(ctx, asset)
 }
 
+type stubBatchProvider struct {
+	name string
+	fn   func(ctx context.Context, assets []string) (map[string]provider.Price, error)
+}
+
+func (s stubBatchProvider) Name() string { return s.name }
+func (s stubBatchProvider) GetPrice(ctx context.Context, asset string) (provider.Price, error) {
+	return provider.Price{}, errors.New("not implemented")
+}
+func (s stubBatchProvider) GetPrices(ctx context.Context, assets []string) (map[string]provider.Price, error) {
+	return s.fn(ctx, assets)
+}
+
 func TestFallback_BinanceFails_CoinGeckoSucceeds(t *testing.T) {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	reg := prometheus.NewRegistry()
@@ -73,7 +86,7 @@ func TestFallback_BinanceFails_CoinGeckoSucceeds(t *testing.T) {
 		},
 	}
 
-	svc := New((*cacheAdapter)(c), []provider.Provider{p1, p2}, nil, Config{}, log, m)
+	svc := New((*cacheAdapter)(c), []provider.Provider{p1, p2}, nil, Config{}, log, m, nil)
 
 	q, err := svc.GetPrice(context.Background(), "BTC")
 	if err != nil {
@@ -102,7 +115,7 @@ func TestFallback_AllProvidersFail_ReturnsCached(t *testing.T) {
 		return provider.Price{}, errors.New("fail")
 	}}
 
-	svc := New((*cacheAdapter)(c), []provider.Provider{p1, p2}, nil, Config{}, log, m)
+	svc := New((*cacheAdapter)(c), []provider.Provider{p1, p2}, nil, Config{}, log, m, nil)
 	q, err := svc.GetPrice(context.Background(), "BTC")
 	if err != nil {
 		t.Fatalf("expected cached success, got err: %v", err)
@@ -139,7 +152,7 @@ func TestGlitchFilter_DropsSpikeWithinWindow(t *testing.T) {
 	svc := New((*cacheAdapter)(c), []provider.Provider{p}, &coingecko.Provider{}, Config{
 		GlitchMaxPct: 0.20,
 		GlitchWindow: 1 * time.Second,
-	}, log, m)
+	}, log, m, nil)
 
 	q, err := svc.GetPrice(context.Background(), "BTC")
 	if err != nil {
@@ -147,6 +160,64 @@ func TestGlitchFilter_DropsSpikeWithinWindow(t *testing.T) {
 	}
 	if q.Price != 100 {
 		t.Fatalf("expected old price kept, got %v", q.Price)
+	}
+}
+
+type countingBatchCache struct {
+	getQuoteCalls  int
+	getQuotesCalls int
+}
+
+func (c *countingBatchCache) GetQuote(_ context.Context, _ string) (model.Quote, error) {
+	c.getQuoteCalls++
+	return model.Quote{}, errors.New("miss")
+}
+func (c *countingBatchCache) SetQuote(_ context.Context, _ model.Quote, _ time.Duration) error {
+	return nil
+}
+func (c *countingBatchCache) GetFX(_ context.Context, _ string) (float64, error) { return 0, errors.New("miss") }
+func (c *countingBatchCache) SetFX(_ context.Context, _ string, _ float64, _ time.Duration) error {
+	return nil
+}
+func (c *countingBatchCache) GetQuotes(_ context.Context, _ []string) (map[string]model.Quote, error) {
+	c.getQuotesCalls++
+	return map[string]model.Quote{}, nil
+}
+
+func TestGetPrices_UsesBatchCache_WhenAvailable(t *testing.T) {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	reg := prometheus.NewRegistry()
+	m := observability.NewMetrics(reg)
+
+	cache := &countingBatchCache{}
+	p := stubBatchProvider{
+		name: "batch",
+		fn: func(ctx context.Context, assets []string) (map[string]provider.Price, error) {
+			out := make(map[string]provider.Price, len(assets))
+			for _, a := range assets {
+				out[a] = provider.Price{
+					Asset:     a,
+					Price:     100.0,
+					Currency:  "INR",
+					Timestamp: time.Now().UTC(),
+					Source:    "batch",
+				}
+			}
+			return out, nil
+		},
+	}
+
+	svc := New(cache, []provider.Provider{p}, nil, Config{}, log, m, nil)
+
+	_, err := svc.GetPrices(context.Background(), []string{"BTC", "ETH"})
+	if err != nil {
+		t.Fatalf("expected success, got err: %v", err)
+	}
+	if cache.getQuotesCalls != 1 {
+		t.Fatalf("expected batch GetQuotes called once, got %d", cache.getQuotesCalls)
+	}
+	if cache.getQuoteCalls != 0 {
+		t.Fatalf("expected per-asset GetQuote not used, got %d", cache.getQuoteCalls)
 	}
 }
 

@@ -27,6 +27,17 @@ type Config struct {
 	TDSMode string `mapstructure:"TDS_MODE"`
 	// Buyer categories: "specified" | "other"
 	TDSBuyerCategory string `mapstructure:"TDS_BUYER_CATEGORY"`
+	// Thresholds are in INR paise.
+	TDSThresholdSpecifiedPaise int64 `mapstructure:"TDS_THRESHOLD_SPECIFIED_PAISE"`
+	TDSThresholdOtherPaise     int64 `mapstructure:"TDS_THRESHOLD_OTHER_PAISE"`
+
+	// Schedule VDA export policy toggles.
+	ScheduleVDAIncludeLossRows bool `mapstructure:"SCHEDULE_VDA_INCLUDE_LOSS_ROWS"`
+
+	// Fee policy toggles (India VDA gain computation).
+	// If true, SELL-side fees reduce profit (proceeds - cost - sell_fee).
+	// If false, SELL-side fees are tracked but not deducted.
+	DeductSellFee bool `mapstructure:"DEDUCT_SELL_FEE"`
 }
 
 func LoadConfig() (*Config, error) {
@@ -40,6 +51,10 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("CONSUMER_GROUP", "tax-service")
 	viper.SetDefault("TDS_MODE", "thresholded")
 	viper.SetDefault("TDS_BUYER_CATEGORY", "specified")
+	viper.SetDefault("TDS_THRESHOLD_SPECIFIED_PAISE", int64(50_000*100))
+	viper.SetDefault("TDS_THRESHOLD_OTHER_PAISE", int64(10_000*100))
+	viper.SetDefault("SCHEDULE_VDA_INCLUDE_LOSS_ROWS", true)
+	viper.SetDefault("DEDUCT_SELL_FEE", true)
 	viper.AutomaticEnv()
 
 	var cfg Config

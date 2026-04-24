@@ -24,6 +24,9 @@ const (
 type LedgerUpdatedConsumerConfig struct {
 	Brokers []string
 	GroupID string
+
+	// DeductSellFee controls FIFO profit computation policy.
+	DeductSellFee bool
 }
 
 // LedgerUpdatedPayload is the contract tax-service expects from ledger-service.
@@ -63,6 +66,8 @@ type LedgerUpdatedConsumer struct {
 	insights *insights.Engine
 	pub     Publisher
 	r       *kafka.Reader
+
+	deductSellFee bool
 }
 
 func isIncomeEventType(kind string) bool {
@@ -104,6 +109,7 @@ func NewLedgerUpdatedConsumer(
 		insights: insightEngine,
 		pub:      pub,
 		r:        rd,
+		deductSellFee: cfg.DeductSellFee,
 	}
 }
 
@@ -235,7 +241,7 @@ func (c *LedgerUpdatedConsumer) processMessage(
 			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 			return dbtx.Commit(ctx)
 		}
-		engineFrom := calculator.NewFIFOEngine()
+		engineFrom := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{DeductSellFee: c.deductSellFee})
 		engineFrom.SetLots(entry.Asset, from, openLotRowsToLots(openLotsFrom))
 		matches, unmatched, err := engineFrom.ApplyEntry(entry)
 		if err != nil {
@@ -258,7 +264,7 @@ func (c *LedgerUpdatedConsumer) processMessage(
 			_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 			return dbtx.Commit(ctx)
 		}
-		engineTo := calculator.NewFIFOEngine()
+		engineTo := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{DeductSellFee: c.deductSellFee})
 		engineTo.SetLots(entry.Asset, to, openLotRowsToLots(openLotsTo))
 
 		for i, m := range matches {
@@ -315,7 +321,7 @@ func (c *LedgerUpdatedConsumer) processMessage(
 		isTaxable = true
 	}
 
-	if err := applyIncremental(ctx, dbtx, c.repo, c.rules, c.insights, c.pub, entry, isTaxable); err != nil {
+	if err := applyIncremental(ctx, dbtx, c.repo, c.rules, c.insights, c.pub, entry, isTaxable, c.deductSellFee); err != nil {
 		_ = c.repo.InboxMarkFailed(ctx, dbtx, TopicLedgerUpdated, int(msg.Partition), msg.Offset, err.Error())
 		return dbtx.Commit(ctx)
 	}

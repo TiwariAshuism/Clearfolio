@@ -16,6 +16,10 @@ type Config struct {
 	RedisPassword string
 	RedisDB       int
 
+	RedpandaBrokers string
+	PriceUpdatedTopic string
+	EnablePriceUpdatedEvents bool
+
 	PriceTTL time.Duration
 
 	TopAssetsCSV   string
@@ -44,6 +48,10 @@ func LoadConfig() (Config, error) {
 	v.SetDefault("REDIS_HOST", "localhost")
 	v.SetDefault("REDIS_PORT", "6379")
 	v.SetDefault("REDIS_DB", 0)
+
+	v.SetDefault("REDPANDA_BROKERS", "")
+	v.SetDefault("PRICE_UPDATED_TOPIC", "price.updated.v1")
+	v.SetDefault("ENABLE_PRICE_UPDATED_EVENTS", false)
 
 	v.SetDefault("PRICE_TTL", "10s")
 
@@ -93,6 +101,10 @@ func LoadConfig() (Config, error) {
 		RedisAddr:     v.GetString("REDIS_ADDR"),
 		RedisPassword: v.GetString("REDIS_PASSWORD"),
 		RedisDB:       v.GetInt("REDIS_DB"),
+
+		RedpandaBrokers: v.GetString("REDPANDA_BROKERS"),
+		PriceUpdatedTopic: v.GetString("PRICE_UPDATED_TOPIC"),
+		EnablePriceUpdatedEvents: v.GetBool("ENABLE_PRICE_UPDATED_EVENTS"),
 
 		PriceTTL: priceTTL,
 

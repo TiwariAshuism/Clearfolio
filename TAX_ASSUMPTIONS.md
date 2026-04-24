@@ -11,6 +11,8 @@ The current tax implementation is focused on Indian VDA tax support for the MVP.
 Supported today:
 
 - BUY / SELL spot-style inventory matching
+- `SPEND` (taxable disposal; treated like SELL for FIFO)
+- `SWAP` (taxable disposal on OUTFLOW leg + replacement lot on INFLOW leg)
 - Financial-year based summaries
 - Schedule VDA style reporting
 - reward-type income events:
@@ -18,16 +20,13 @@ Supported today:
   - `STAKE_REWARD`
   - `MINING_REWARD`
 
-Partially supported / in-progress:
+Supported with limited / non-final policy:
 
-- `SPEND`
-- `SWAP`
-- gifts
-- transfer-aware holdings movement
+- gifts (non-taxable holdings continuity only; gift-specific recipient-side income policy is deferred)
+- transfer-aware holdings movement (non-taxable holdings continuity; tax semantics depend on upstream classification)
 
-Not yet fully supported:
+Explicitly deferred (not MVP):
 
-- gifts
 - NFT-specific handling
 - DeFi edge cases like LP positions or bridging semantics
 
@@ -43,18 +42,21 @@ Calendar-year access may still exist as an optional compatibility mode, but FY i
 
 ### 2. Fee Policy
 
-For the current MVP, **fees are not deducted from taxable gains under 115BBH**.
+For the current MVP, **fees are applied to 115BBH gain computation** using the
+industry-standard interpretation of “cost of acquisition”.
 
 That means:
 
-- sell-side fee does **not** reduce taxable gain
-- buy-side fee does **not** increase deductible acquisition cost for tax computation
-- fees are still stored for:
+- **buy-side fees** are **included in cost basis** (added to acquisition cost)
+- **sell-side fees** are **deducted from sale proceeds**
+- fees are still stored separately for:
   - audit
   - reporting
   - Books / expense visibility
 
-This rule is intentionally strict so the tax engine matches the current product interpretation of your rule docs.
+Note: Fee treatment is based on common industry practice around interpreting
+“cost of acquisition” under Section 115BBH. Users should consult a qualified
+tax professional for filing advice.
 
 ### 3. TDS Policy
 
@@ -70,8 +72,11 @@ It also supports buyer category:
 
 Current MVP interpretation:
 
-- TDS is **estimated**, not reconciled against actual deducted TDS imports
-- actual TDS import / AIS / 26AS reconciliation is not yet implemented
+- TDS is **estimated by policy** during gain computation
+- the system also supports **importing actual deducted TDS** per sell entry id
+  and surfaces reconciliation fields in Schedule VDA exports:
+  - `actual_tds_inr_paise`
+  - `tds_delta_inr_paise`
 
 ### 4. Reward-Type Income Events
 
@@ -93,7 +98,7 @@ The current MVP tax-service behavior treats additional ledger transaction types 
 - `SPEND`
   - treated as a taxable disposal
   - FIFO cost basis is matched the same way as a sell
-  - fees remain visible for audit/reporting but do not reduce 115BBH gain
+  - fees reduce proceeds / increase cost basis (same fee policy as BUY/SELL)
 
 - `SWAP`
   - recompute supports swap disposal/acquisition when ledger metadata preserves `transaction_type = SWAP`
@@ -133,6 +138,4 @@ Books is not the tax engine.
 
 The following still need explicit product decisions before being treated as complete:
 
-- whether NFTs are in MVP
-- whether actual TDS reconciliation is in MVP
 - whether ledger-updated incremental payloads should include `entry_type` for full `SWAP` / gift replay fidelity

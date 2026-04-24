@@ -31,8 +31,10 @@ type RealizedMatch struct {
 
 	// ProfitINRPaise = Proceeds - Cost.
 	//
-	// Note: In this project’s India VDA (115BBH) MVP rules, fees are tracked for
-	// audit/reporting but are not applied as deductions in gain computation.
+	// Note: In this project’s India VDA (115BBH) MVP rules, fees are applied to
+	// gain computation:
+	// - BUY fees are expected to be included in the BUY cost basis upstream
+	// - SELL fees are deducted from proceeds (see applySell)
 	ProfitINRPaise int64
 }
 
@@ -76,12 +78,26 @@ type BuyLot struct {
 //   (or shard by user) to guarantee serialized application.
 type FIFOEngine struct {
 	lotsByKey map[string][]*BuyLot
+	deductSellFee bool
 }
 
 func NewFIFOEngine() *FIFOEngine {
 	return &FIFOEngine{
 		lotsByKey: make(map[string][]*BuyLot),
+		deductSellFee: true,
 	}
+}
+
+type FIFOConfig struct {
+	// DeductSellFee controls whether SELL-side fees reduce proceeds for profit
+	// computation. Default true (current MVP policy).
+	DeductSellFee bool
+}
+
+func NewFIFOEngineWithConfig(cfg FIFOConfig) *FIFOEngine {
+	e := NewFIFOEngine()
+	e.deductSellFee = cfg.DeductSellFee
+	return e
 }
 
 func lotKey(asset string, source string) string {
@@ -272,8 +288,12 @@ func (e *FIFOEngine) applySell(sell LedgerEntry) ([]RealizedMatch, []UnmatchedSe
 			return nil, nil, err
 		}
 
-		// Fees are intentionally excluded from profit for 115BBH computation.
 		profit := allocatedProceeds - allocatedCost
+		if e.deductSellFee {
+			// Apply fee policy: SELL-side fees reduce proceeds for gain computation.
+			// (BUY-side fees should already be included in allocatedCost upstream.)
+			profit -= allocatedFee
+		}
 
 		matches = append(matches, RealizedMatch{
 			UserID: sell.UserID,

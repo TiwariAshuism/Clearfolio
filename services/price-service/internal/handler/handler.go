@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/config"
+	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/scheduler"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/service"
 	"gofr.dev/pkg/gofr"
 	gofrhttp "gofr.dev/pkg/gofr/http"
@@ -11,10 +13,11 @@ import (
 
 type Handler struct {
 	svc *service.Service
+	scheduler *scheduler.Scheduler
 }
 
-func New(svc *service.Service) *Handler {
-	return &Handler{svc: svc}
+func New(svc *service.Service, sched *scheduler.Scheduler) *Handler {
+	return &Handler{svc: svc, scheduler: sched}
 }
 
 func (h *Handler) GetPrice(ctx *gofr.Context) (any, error) {
@@ -89,5 +92,26 @@ func (h *Handler) GetPrices(ctx *gofr.Context) (any, error) {
 
 func (h *Handler) Health(ctx *gofr.Context) (any, error) {
 	return map[string]string{"status": "ok"}, nil
+}
+
+func (h *Handler) ReloadScheduler(ctx *gofr.Context) (any, error) {
+	if h.scheduler == nil {
+		return nil, gofrhttp.ErrorEntityNotFound{Name: "scheduler", Value: "not configured"}
+	}
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	h.scheduler.Update(cfg.TopAssetsCSV, cfg.TopRefreshInterval, cfg.OtherAssetsCSV, cfg.OtherRefreshInterval)
+
+	return map[string]any{
+		"status": "ok",
+		"top_assets": cfg.TopAssetsCSV,
+		"top_refresh_interval": cfg.TopRefreshInterval.String(),
+		"other_assets": cfg.OtherAssetsCSV,
+		"other_refresh_interval": cfg.OtherRefreshInterval.String(),
+	}, nil
 }
 

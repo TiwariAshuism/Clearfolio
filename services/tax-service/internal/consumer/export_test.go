@@ -22,6 +22,6 @@ func ApplyIncrementalForTest(
 	entry calculator.LedgerEntry,
 	isTaxable bool,
 ) error {
-	return applyIncremental(ctx, tx, repo, ruleEngine, insightEngine, pub, entry, isTaxable)
+	return applyIncremental(ctx, tx, repo, ruleEngine, insightEngine, pub, entry, isTaxable, true)
 }
 

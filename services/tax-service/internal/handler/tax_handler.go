@@ -23,10 +23,21 @@ import (
 type TaxHandler struct {
 	repo  *repository.TaxRepository
 	rules *rules.IndiaVDA
+
+	// ScheduleVDAIncludeLossRows controls whether Schedule VDA exports include
+	// rows with negative profit. Default true to preserve existing behavior.
+	ScheduleVDAIncludeLossRows bool
+
+	// DeductSellFee controls whether SELL-side fees reduce profit in FIFO matches.
+	DeductSellFee bool
 }
 
 func NewTaxHandler(repo *repository.TaxRepository, ruleEngine *rules.IndiaVDA) *TaxHandler {
-	return &TaxHandler{repo: repo, rules: ruleEngine}
+	return &TaxHandler{
+		repo: repo, rules: ruleEngine,
+		ScheduleVDAIncludeLossRows: true,
+		DeductSellFee:              true,
+	}
 }
 
 func (h *TaxHandler) requireUserID(ctx *gofr.Context) (string, error) {
@@ -140,7 +151,9 @@ func (h *TaxHandler) RecomputeUserInternal(ctx context.Context, userID string) (
 		return 0, 0, err
 	}
 
-	engine := calculator.NewFIFOEngine()
+	engine := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{
+		DeductSellFee: h.DeductSellFee,
+	})
 
 	var realized int
 	var unmatched int
@@ -525,6 +538,17 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 		return nil, err
 	}
 
+	if !h.ScheduleVDAIncludeLossRows {
+		filtered := make([]repository.ScheduleVDARow, 0, len(rows))
+		for _, r := range rows {
+			if r.ProfitPaise < 0 {
+				continue
+			}
+			filtered = append(filtered, r)
+		}
+		rows = filtered
+	}
+
 	format := ctx.Param("format")
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
@@ -736,7 +760,9 @@ func (h *TaxHandler) WhatIf(ctx *gofr.Context) (interface{}, error) {
 		return nil, err
 	}
 
-	engine := calculator.NewFIFOEngine()
+	engine := calculator.NewFIFOEngineWithConfig(calculator.FIFOConfig{
+		DeductSellFee: h.DeductSellFee,
+	})
 	engine.SetLots(asset, "", openLotRowsToLots(openLots))
 
 	matches, unmatched, err := engine.ApplyEntry(calculator.LedgerEntry{

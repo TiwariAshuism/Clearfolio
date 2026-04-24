@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/events"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/model"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/observability"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/provider"
@@ -24,6 +26,9 @@ type Config struct {
 	GlitchWindow  time.Duration
 	FXCacheTTL    time.Duration
 	CacheCurrency string
+
+	EnablePriceUpdatedEvents bool
+	PriceUpdatedTopic        string
 }
 
 type Cache interface {
@@ -34,6 +39,10 @@ type Cache interface {
 	SetFX(ctx context.Context, pair string, value float64, ttl time.Duration) error
 }
 
+type BatchCache interface {
+	GetQuotes(ctx context.Context, assets []string) (map[string]model.Quote, error)
+}
+
 type Service struct {
 	cache     Cache
 	providers []provider.Provider
@@ -41,6 +50,7 @@ type Service struct {
 	cfg       Config
 	log       *slog.Logger
 	metrics   *observability.Metrics
+	publisher events.Publisher
 
 	inflight sync.Map
 }
@@ -52,9 +62,13 @@ func New(
 	cfg Config,
 	log *slog.Logger,
 	metrics *observability.Metrics,
+	publisher events.Publisher,
 ) *Service {
 	if cfg.CacheCurrency == "" {
 		cfg.CacheCurrency = "INR"
+	}
+	if cfg.PriceUpdatedTopic == "" {
+		cfg.PriceUpdatedTopic = "price.updated.v1"
 	}
 	if cfg.FXCacheTTL <= 0 {
 		cfg.FXCacheTTL = 30 * time.Second
@@ -76,6 +90,7 @@ func New(
 		cfg:       cfg,
 		log:       log,
 		metrics:   metrics,
+		publisher: publisher,
 	}
 }
 
@@ -97,17 +112,31 @@ func (s *Service) GetPrice(ctx context.Context, asset string) (model.Quote, erro
 	}
 
 	if s.cache != nil {
+		start := time.Now()
 		q, err := s.cache.GetQuote(ctx, a)
 		if err == nil {
 			if s.metrics != nil {
 				s.metrics.CacheHits.Inc()
 			}
+			s.log.Debug(
+				"price cache hit",
+				"asset", a,
+				"cache_hit", true,
+				"latency_ms", time.Since(start).Milliseconds(),
+			)
 			s.refreshAsync(a)
 			return q, nil
 		}
 		if s.metrics != nil {
 			s.metrics.CacheMisses.Inc()
 		}
+		s.log.Debug(
+			"price cache miss",
+			"asset", a,
+			"cache_hit", false,
+			"latency_ms", time.Since(start).Milliseconds(),
+			"err", err,
+		)
 	}
 
 	q, err := s.fetchAndMaybeCache(ctx, a, model.Quote{})
@@ -140,19 +169,72 @@ func (s *Service) GetPrices(ctx context.Context, assets []string) (map[string]mo
 
 	// 1) Cache-first.
 	if s.cache != nil {
-		for _, a := range normalized {
-			q, err := s.cache.GetQuote(ctx, a)
-			if err == nil {
-				if s.metrics != nil {
-					s.metrics.CacheHits.Inc()
+		if bc, ok := s.cache.(BatchCache); ok {
+			start := time.Now()
+			hits, err := bc.GetQuotes(ctx, normalized)
+			if err != nil {
+				s.log.Debug(
+					"batch cache get failed; falling back to per-asset",
+					"cache_hit", false,
+					"latency_ms", time.Since(start).Milliseconds(),
+					"err", err,
+				)
+			} else {
+				s.log.Debug(
+					"batch cache get ok",
+					"cache_hit", true,
+					"latency_ms", time.Since(start).Milliseconds(),
+					"requested", len(normalized),
+					"hits", len(hits),
+				)
+				for a, q := range hits {
+					out[a] = q
 				}
-				out[a] = q
-				continue
+				for _, a := range normalized {
+					if _, ok := out[a]; ok {
+						if s.metrics != nil {
+							s.metrics.CacheHits.Inc()
+						}
+						continue
+					}
+					if s.metrics != nil {
+						s.metrics.CacheMisses.Inc()
+					}
+					misses = append(misses, a)
+				}
 			}
-			if s.metrics != nil {
-				s.metrics.CacheMisses.Inc()
+		}
+
+		if len(out) == 0 && len(misses) == 0 {
+			// Batch cache unavailable or failed; default to per-asset.
+			for _, a := range normalized {
+				start := time.Now()
+				q, err := s.cache.GetQuote(ctx, a)
+				if err == nil {
+					if s.metrics != nil {
+						s.metrics.CacheHits.Inc()
+					}
+					s.log.Debug(
+						"price cache hit",
+						"asset", a,
+						"cache_hit", true,
+						"latency_ms", time.Since(start).Milliseconds(),
+					)
+					out[a] = q
+					continue
+				}
+				if s.metrics != nil {
+					s.metrics.CacheMisses.Inc()
+				}
+				s.log.Debug(
+					"price cache miss",
+					"asset", a,
+					"cache_hit", false,
+					"latency_ms", time.Since(start).Milliseconds(),
+					"err", err,
+				)
+				misses = append(misses, a)
 			}
-			misses = append(misses, a)
 		}
 	} else {
 		misses = append(misses, normalized...)
@@ -224,19 +306,39 @@ func (s *Service) fetchAndMaybeCache(ctx context.Context, asset string, old mode
 	for _, p := range s.providers {
 		start := time.Now()
 		price, err := p.GetPrice(ctx, asset)
+		latency := time.Since(start)
 		if s.metrics != nil {
-			s.metrics.FetchLatencySec.WithLabelValues(p.Name()).Observe(time.Since(start).Seconds())
+			s.metrics.FetchLatencySec.WithLabelValues(p.Name()).Observe(latency.Seconds())
 		}
 
 		if err != nil {
+			s.log.Debug(
+				"provider price fetch failed",
+				"asset", asset,
+				"provider", p.Name(),
+				"latency_ms", latency.Milliseconds(),
+				"err", err,
+			)
 			if s.metrics != nil {
 				s.metrics.ProviderErrors.WithLabelValues(p.Name()).Inc()
 			}
 			continue
 		}
+		s.log.Debug(
+			"provider price fetch ok",
+			"asset", asset,
+			"provider", p.Name(),
+			"latency_ms", latency.Milliseconds(),
+		)
 
 		q, err := s.normalizeToINR(ctx, price)
 		if err != nil {
+			s.log.Debug(
+				"price normalization failed",
+				"asset", asset,
+				"provider", p.Name(),
+				"err", err,
+			)
 			if s.metrics != nil {
 				s.metrics.ProviderErrors.WithLabelValues(p.Name()).Inc()
 			}
@@ -253,6 +355,20 @@ func (s *Service) fetchAndMaybeCache(ctx context.Context, asset string, old mode
 		if s.cache != nil {
 			if err := s.cache.SetQuote(ctx, q, s.cfg.PriceTTL); err != nil {
 				s.log.Warn("cache set failed", "asset", q.Asset, "err", err)
+			}
+		}
+
+		if s.publisher != nil && s.cfg.EnablePriceUpdatedEvents {
+			payload, err := json.Marshal(q)
+			if err == nil {
+				if pubErr := s.publisher.Publish(ctx, s.cfg.PriceUpdatedTopic, q.Asset, payload); pubErr != nil {
+					s.log.Debug(
+						"price.updated publish failed",
+						"asset", q.Asset,
+						"provider", p.Name(),
+						"err", pubErr,
+					)
+				}
 			}
 		}
 
@@ -296,15 +412,29 @@ func (s *Service) fetchBatch(ctx context.Context, assets []string) map[string]mo
 
 		start := time.Now()
 		prices, err := batch.GetPrices(ctx, list)
+		latency := time.Since(start)
 		if s.metrics != nil {
-			s.metrics.FetchLatencySec.WithLabelValues(p.Name()).Observe(time.Since(start).Seconds())
+			s.metrics.FetchLatencySec.WithLabelValues(p.Name()).Observe(latency.Seconds())
 		}
 		if err != nil {
+			s.log.Debug(
+				"provider batch fetch failed",
+				"provider", p.Name(),
+				"latency_ms", latency.Milliseconds(),
+				"err", err,
+			)
 			if s.metrics != nil {
 				s.metrics.ProviderErrors.WithLabelValues(p.Name()).Inc()
 			}
 			continue
 		}
+		s.log.Debug(
+			"provider batch fetch ok",
+			"provider", p.Name(),
+			"latency_ms", latency.Milliseconds(),
+			"requested", len(list),
+			"returned", len(prices),
+		)
 
 		for a, price := range prices {
 			q, err := s.normalizeToINR(ctx, price)

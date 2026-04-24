@@ -10,6 +10,7 @@ import (
 
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/cache"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/config"
+	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/events"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/handler"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/observability"
@@ -64,6 +65,16 @@ func Run() error {
 	})
 	providers := []provider.Provider{bin, cg}
 
+	var publisher events.Publisher
+	if cfg.EnablePriceUpdatedEvents {
+		publisher = events.NewKafkaWriterPublisher(events.ParseBrokers(cfg.RedpandaBrokers))
+		if publisher != nil {
+			defer func() { _ = publisher.Close() }()
+		} else {
+			log.Warn("price.updated publisher disabled (no brokers configured)")
+		}
+	}
+
 	svc := service.New(
 		priceCache,
 		providers,
@@ -73,12 +84,16 @@ func Run() error {
 			GlitchMaxPct: cfg.GlitchMaxPct,
 			GlitchWindow: cfg.GlitchWindow,
 			FXCacheTTL:   30 * time.Second,
+			EnablePriceUpdatedEvents: cfg.EnablePriceUpdatedEvents,
+			PriceUpdatedTopic: cfg.PriceUpdatedTopic,
 		},
 		log,
 		metrics,
+		publisher,
 	)
 
-	h := handler.New(svc)
+	s := scheduler.New(svc, log)
+	h := handler.New(svc, s)
 
 	app.UseMiddleware(gofrhttp.Middleware(middleware.RequestID()))
 	app.UseMiddleware(gofrhttp.Middleware(middleware.PublicRateLimit(cfg.PublicRPS, cfg.PublicBurst)))
@@ -96,10 +111,12 @@ func Run() error {
 		return map[string]string{"status": "ok"}, nil
 	})
 
-	s := scheduler.New(svc, log)
 	bg, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s.Run(bg, cfg.TopAssetsCSV, cfg.TopRefreshInterval, cfg.OtherAssetsCSV, cfg.OtherRefreshInterval)
+
+	// Admin endpoint to re-read env config and update scheduler sets/intervals without redeploying.
+	app.POST("/internal/price/reload-scheduler", h.ReloadScheduler)
 
 	app.Run()
 	return nil

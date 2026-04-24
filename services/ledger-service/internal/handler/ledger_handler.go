@@ -294,6 +294,7 @@ type BooksSummaryCards struct {
 	InternalTransfersOutINR float32 `json:"internal_transfers_out_in_inr"`
 	NetCashInINR          float32 `json:"net_cash_in_inr"`
 	NetRealizedCashInINR  float32 `json:"net_realized_cash_in_inr"`
+	RealizedProfitInINR   float32 `json:"realized_profit_in_inr"`
 }
 
 type BooksSummaryPolicies struct {
@@ -609,6 +610,10 @@ func buildBooksSummaryCards(summary map[string]BooksSummaryTotals, realized Book
 	income := summary[string(booksCategoryIncome)]
 	transfer := summary[string(booksCategoryTransfer)]
 
+	// Cash-basis approximation: (SELL + SPEND proceeds) - BUY spend.
+	// Fees are surfaced separately in the fee card (not netted out here).
+	realizedProfit := realized.SellProceedsInINR + realized.SpendProceedsInINR - realized.BuySpendInINR
+
 	return BooksSummaryCards{
 		CashInInINR:             cash.InflowsInINR,
 		CashOutInINR:            cash.OutflowsInINR,
@@ -618,7 +623,37 @@ func buildBooksSummaryCards(summary map[string]BooksSummaryTotals, realized Book
 		InternalTransfersOutINR: transfer.OutflowsInINR,
 		NetCashInINR:            cash.NetInINR,
 		NetRealizedCashInINR:    realized.NetRealizedCashInINR,
+		RealizedProfitInINR:     realizedProfit,
 	}
+}
+
+type booksFilters struct {
+	asset  string
+	source string
+}
+
+func parseBooksFilters(ctx *gofr.Context) booksFilters {
+	return booksFilters{
+		asset:  strings.ToUpper(strings.TrimSpace(ctx.Param("asset"))),
+		source: strings.TrimSpace(ctx.Param("source")),
+	}
+}
+
+func filterBooksEntries(entries []BooksEntry, f booksFilters) []BooksEntry {
+	if f.asset == "" && f.source == "" {
+		return entries
+	}
+	out := make([]BooksEntry, 0, len(entries))
+	for _, e := range entries {
+		if f.asset != "" && !strings.EqualFold(e.Asset, f.asset) {
+			continue
+		}
+		if f.source != "" && !strings.EqualFold(e.Source, f.source) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (h *LedgerHandler) Cashflow(ctx *gofr.Context) (interface{}, error) {
@@ -736,6 +771,7 @@ func (h *LedgerHandler) BooksSummary(ctx *gofr.Context) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	filters := parseBooksFilters(ctx)
 
 	userIDStr := fmt.Sprintf("%d", userID)
 	items, err := h.listEntriesForRange(ctx, userIDStr, from, to)
@@ -747,6 +783,7 @@ func (h *LedgerHandler) BooksSummary(ctx *gofr.Context) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	entries = filterBooksEntries(entries, filters)
 	summary := buildBooksSummary(entries)
 	realized := buildBooksRealizedSummary(entries)
 
@@ -788,6 +825,7 @@ func (h *LedgerHandler) BooksEntries(ctx *gofr.Context) (interface{}, error) {
 	default:
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"category"}}
 	}
+	filters := parseBooksFilters(ctx)
 
 	userIDStr := fmt.Sprintf("%d", userID)
 	items, err := h.listEntriesForRange(ctx, userIDStr, from, to)
@@ -799,6 +837,7 @@ func (h *LedgerHandler) BooksEntries(ctx *gofr.Context) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	entries = filterBooksEntries(entries, filters)
 
 	resp := map[string]any{
 		"derived_from": "ledger",
@@ -818,6 +857,12 @@ func (h *LedgerHandler) BooksEntries(ctx *gofr.Context) (interface{}, error) {
 	}
 	if category != "" {
 		resp["category"] = category
+	}
+	if filters.asset != "" {
+		resp["asset"] = filters.asset
+	}
+	if filters.source != "" {
+		resp["source"] = filters.source
 	}
 	if from != nil && to != nil {
 		resp["from"] = from.Format(time.RFC3339)

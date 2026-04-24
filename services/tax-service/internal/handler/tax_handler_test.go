@@ -115,7 +115,7 @@ func TestScheduleVDAItemIncludesAuditFields(t *testing.T) {
 	}
 }
 
-func TestLedgerTradeToEntry_RecomputeFeePolicy_BuyFeesIncludedSellFeesNotDeducted(t *testing.T) {
+func TestLedgerTradeToEntry_RecomputeFeePolicy_BuyFeesInCostBasis_SellFeesDeductedFromProceeds(t *testing.T) {
 	buy, err := ledgerTradeToEntry("u1", repository.LedgerTrade{
 		EntryID:      "buy-1",
 		Asset:        "BTC",
@@ -157,8 +157,8 @@ func TestLedgerTradeToEntry_RecomputeFeePolicy_BuyFeesIncludedSellFeesNotDeducte
 	if len(matches) != 1 {
 		t.Fatalf("matches = %d, want 1", len(matches))
 	}
-	// profit = proceeds - (cost + buy_fee). sell_fee is tracked but not deducted.
-	if got, want := matches[0].ProfitINRPaise, int64(45_00); got != want {
+	// profit = proceeds - (cost + buy_fee) - sell_fee.
+	if got, want := matches[0].ProfitINRPaise, int64(38_00); got != want {
 		t.Fatalf("profit = %d, want %d", got, want)
 	}
 	if got, want := matches[0].FeeINRPaise, int64(7_00); got != want {

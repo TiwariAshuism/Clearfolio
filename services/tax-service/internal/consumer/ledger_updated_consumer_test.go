@@ -188,8 +188,8 @@ func TestIncrementalFeePolicy_BuyFeesIncludedSellFeesNotDeducted(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("matches = %d, want 1", len(matches))
 	}
-	// profit = proceeds - (cost + buy_fee). sell_fee is tracked but not deducted.
-	if got, want := matches[0].ProfitINRPaise, int64(45_00); got != want {
+	// profit = proceeds - (cost + buy_fee) - sell_fee (MVP policy; configurable).
+	if got, want := matches[0].ProfitINRPaise, int64(38_00); got != want {
 		t.Fatalf("profit = %d, want %d", got, want)
 	}
 	if got, want := matches[0].FeeINRPaise, sellFee; got != want {

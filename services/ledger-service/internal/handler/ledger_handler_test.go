@@ -235,6 +235,9 @@ func TestBuildBooksRealizedSummary(t *testing.T) {
 	if got, want := summary.RewardIncomeInINR, float32(100); got != want {
 		t.Fatalf("reward income = %v, want %v", got, want)
 	}
+	if got, want := summary.FeeSpendInINR, float32(25); got != want {
+		t.Fatalf("fee spend = %v, want %v", got, want)
+	}
 	if got, want := summary.NetRealizedCashInINR, float32(425); got != want {
 		t.Fatalf("net realized cash = %v, want %v", got, want)
 	}
@@ -271,7 +274,15 @@ func TestBuildBooksSummaryCards_TransfersDoNotDistortCashCards(t *testing.T) {
 		},
 	}
 
-	cards := buildBooksSummaryCards(summary, BooksRealizedSummary{NetRealizedCashInINR: 675})
+	realized := BooksRealizedSummary{
+		BuySpendInINR:        500,
+		SellProceedsInINR:    800,
+		SpendProceedsInINR:   50,
+		RewardIncomeInINR:    100,
+		FeeSpendInINR:        25,
+		NetRealizedCashInINR: 675,
+	}
+	cards := buildBooksSummaryCards(summary, realized)
 	if got, want := cards.CashInInINR, float32(1000); got != want {
 		t.Fatalf("cash in card = %v, want %v", got, want)
 	}
@@ -295,6 +306,32 @@ func TestBuildBooksSummaryCards_TransfersDoNotDistortCashCards(t *testing.T) {
 	}
 	if got, want := cards.NetRealizedCashInINR, float32(675); got != want {
 		t.Fatalf("net realized cash card = %v, want %v", got, want)
+	}
+	if got, want := cards.RealizedProfitInINR, float32(350); got != want {
+		t.Fatalf("realized profit card = %v, want %v", got, want)
+	}
+}
+
+func TestFilterBooksEntries_ByAssetAndSource(t *testing.T) {
+	entries := []BooksEntry{
+		{Asset: "BTC", Source: "binance"},
+		{Asset: "ETH", Source: "binance"},
+		{Asset: "BTC", Source: "wazirx"},
+	}
+
+	byAsset := filterBooksEntries(entries, booksFilters{asset: "BTC"})
+	if got, want := len(byAsset), 2; got != want {
+		t.Fatalf("asset filtered count = %d, want %d", got, want)
+	}
+
+	bySource := filterBooksEntries(entries, booksFilters{source: "binance"})
+	if got, want := len(bySource), 2; got != want {
+		t.Fatalf("source filtered count = %d, want %d", got, want)
+	}
+
+	byBoth := filterBooksEntries(entries, booksFilters{asset: "BTC", source: "binance"})
+	if got, want := len(byBoth), 1; got != want {
+		t.Fatalf("asset+source filtered count = %d, want %d", got, want)
 	}
 }
 

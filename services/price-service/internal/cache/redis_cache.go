@@ -25,6 +25,14 @@ func priceKey(asset string) string {
 	return fmt.Sprintf("price:%s", asset)
 }
 
+func priceKeys(assets []string) []string {
+	keys := make([]string, 0, len(assets))
+	for _, a := range assets {
+		keys = append(keys, priceKey(a))
+	}
+	return keys
+}
+
 func fxKey(pair string) string {
 	return fmt.Sprintf("fx:%s", pair)
 }
@@ -51,6 +59,42 @@ func (c *PriceCache) SetQuote(ctx context.Context, q model.Quote, ttl time.Durat
 		return err
 	}
 	return c.rdb.Set(ctx, priceKey(q.Asset), b, ttl).Err()
+}
+
+// GetQuotes returns only the quotes present in cache.
+// Missing or invalid rows are omitted from the returned map.
+func (c *PriceCache) GetQuotes(ctx context.Context, assets []string) (map[string]model.Quote, error) {
+	if len(assets) == 0 {
+		return map[string]model.Quote{}, nil
+	}
+
+	values, err := c.rdb.MGet(ctx, priceKeys(assets)...).Result()
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]model.Quote, len(values))
+	for i, raw := range values {
+		if raw == nil {
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok || s == "" {
+			continue
+		}
+
+		var q model.Quote
+		if err := json.Unmarshal([]byte(s), &q); err != nil {
+			continue
+		}
+		if q.Asset == "" {
+			// Fall back to the requested asset if the cached payload omitted it.
+			q.Asset = assets[i]
+		}
+		out[assets[i]] = q
+	}
+
+	return out, nil
 }
 
 func (c *PriceCache) GetFX(ctx context.Context, pair string) (float64, error) {
