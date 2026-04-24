@@ -40,6 +40,7 @@ type LedgerUpdatedPayload struct {
 	UserID    string    `json:"user_id"`
 	Type      string    `json:"type,omitempty"`
 	EntryType string    `json:"entry_type,omitempty"`
+	TransactionType string `json:"transaction_type,omitempty"`
 	Asset     string    `json:"asset"`
 	Amount    string    `json:"amount"` // decimal string
 
@@ -296,8 +297,12 @@ func (c *LedgerUpdatedConsumer) processMessage(
 		return dbtx.Commit(ctx)
 	}
 
+	eventType := p.TransactionType
+	if eventType == "" {
+		eventType = p.Type
+	}
 	isTaxable := true
-	switch p.Type {
+	switch eventType {
 	case "DEPOSIT", "WITHDRAWAL":
 		isTaxable = false
 	case "AIRDROP", "STAKE_REWARD", "MINING_REWARD":
@@ -335,7 +340,10 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 		return calculator.LedgerEntry{}, fmt.Errorf("invalid amount %q", p.Amount)
 	}
 
-	kind := p.Type
+	kind := p.TransactionType
+	if kind == "" {
+		kind = p.Type
+	}
 	if kind == "" {
 		switch p.EntryType {
 		case "INFLOW":
@@ -386,6 +394,13 @@ func payloadToLedgerEntry(p LedgerUpdatedPayload) (calculator.LedgerEntry, error
 		typ = calculator.LedgerEntryFee
 	default:
 		return calculator.LedgerEntry{}, fmt.Errorf("unknown kind %q", kind)
+	}
+
+	// Policy: BUY-side fees are treated as acquisition costs and included in
+	// cost basis for 115BBH gain computation. SELL-side fees are tracked for
+	// audit but are not deducted from profit.
+	if typ == calculator.LedgerEntryBuy && feePaise > 0 {
+		valuePaise += feePaise
 	}
 
 	return calculator.LedgerEntry{

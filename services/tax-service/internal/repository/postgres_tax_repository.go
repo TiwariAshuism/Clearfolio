@@ -980,6 +980,7 @@ type RealizedRow struct {
 	ProfitPaise    int64
 	TaxPaise       int64
 	TDSPaise       int64
+	ActualTDSPaise *int64
 	SellOccurredAt time.Time
 	BuyOccurredAt  time.Time
 }
@@ -995,6 +996,7 @@ type ScheduleVDARow struct {
 	ProfitPaise     int64
 	TaxPaise        int64
 	TDSPaise        int64
+	ActualTDSPaise  *int64
 	SellOccurredAt  time.Time
 	BuyOccurredAt   time.Time
 	SellSource      string
@@ -1026,6 +1028,7 @@ func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit i
 		       profit_paise,
 		       tax_paise,
 		       tds_paise,
+		       (SELECT MAX(t.tds_paise) FROM tax_tds_deductions t WHERE t.user_id = realized_gains.user_id AND t.sell_entry_id = realized_gains.sell_entry_id) AS actual_tds_paise,
 		       sell_occurred_at,
 		       buy_occurred_at
 		FROM realized_gains
@@ -1052,6 +1055,7 @@ func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit i
 			&rr.ProfitPaise,
 			&rr.TaxPaise,
 			&rr.TDSPaise,
+			&rr.ActualTDSPaise,
 			&rr.SellOccurredAt,
 			&rr.BuyOccurredAt,
 		); err != nil {
@@ -1083,6 +1087,7 @@ func (r *TaxRepository) ListRealizedInRange(
 		       profit_paise,
 		       tax_paise,
 		       tds_paise,
+		       (SELECT MAX(t.tds_paise) FROM tax_tds_deductions t WHERE t.user_id = realized_gains.user_id AND t.sell_entry_id = realized_gains.sell_entry_id) AS actual_tds_paise,
 		       sell_occurred_at,
 		       buy_occurred_at
 		FROM realized_gains
@@ -1111,6 +1116,7 @@ func (r *TaxRepository) ListRealizedInRange(
 			&rr.ProfitPaise,
 			&rr.TaxPaise,
 			&rr.TDSPaise,
+			&rr.ActualTDSPaise,
 			&rr.SellOccurredAt,
 			&rr.BuyOccurredAt,
 		); err != nil {
@@ -1142,6 +1148,7 @@ func (r *TaxRepository) ListScheduleVDAInRange(
 		       rg.profit_paise,
 		       rg.tax_paise,
 		       rg.tds_paise,
+		       (SELECT MAX(t.tds_paise) FROM tax_tds_deductions t WHERE t.user_id = rg.user_id AND t.sell_entry_id = rg.sell_entry_id) AS actual_tds_paise,
 		       rg.sell_occurred_at,
 		       rg.buy_occurred_at,
 		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_source,
@@ -1182,6 +1189,7 @@ func (r *TaxRepository) ListScheduleVDAInRange(
 			&rr.ProfitPaise,
 			&rr.TaxPaise,
 			&rr.TDSPaise,
+			&rr.ActualTDSPaise,
 			&rr.SellOccurredAt,
 			&rr.BuyOccurredAt,
 			&rr.SellSource,
@@ -1202,6 +1210,39 @@ func (r *TaxRepository) ListScheduleVDAInRange(
 		out = append(out, rr)
 	}
 	return out, rows.Err()
+}
+
+type TDSDeductionUpsert struct {
+	UserID      string
+	SellEntryID string
+	TDSPaise    int64
+	DeductedAt  *time.Time
+	Source      *string
+}
+
+func (r *TaxRepository) UpsertTDSDeduction(ctx context.Context, tx pgx.Tx, in TDSDeductionUpsert) error {
+	now := time.Now().UTC()
+
+	var deductedAt interface{} = nil
+	if in.DeductedAt != nil && !in.DeductedAt.IsZero() {
+		deductedAt = in.DeductedAt.UTC()
+	}
+	var src interface{} = nil
+	if in.Source != nil && *in.Source != "" {
+		src = *in.Source
+	}
+
+	_, err := tx.Exec(ctx, `
+		INSERT INTO tax_tds_deductions (
+			id, user_id, sell_entry_id, tds_paise, deducted_at, source, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (user_id, sell_entry_id)
+		DO UPDATE SET
+			tds_paise = EXCLUDED.tds_paise,
+			deducted_at = COALESCE(EXCLUDED.deducted_at, tax_tds_deductions.deducted_at),
+			source = COALESCE(EXCLUDED.source, tax_tds_deductions.source)
+	`, uuid.New(), in.UserID, in.SellEntryID, in.TDSPaise, deductedAt, src, now)
+	return err
 }
 
 func ParseNumericToRat(s string) (*big.Rat, error) {

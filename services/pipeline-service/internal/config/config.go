@@ -30,6 +30,7 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("DB_USER", "user")
 	viper.SetDefault("DB_PASSWORD", "password")
 	viper.SetDefault("DB_NAME", "crypto_db")
+	viper.SetDefault("REDPANDA_BROKERS", "")
 	viper.SetDefault("OUTBOX_BATCH_SIZE", 50)
 	viper.SetDefault("OUTBOX_POLL_INTERVAL", "2s")
 	viper.SetDefault("USD_INR_RATE", 83.0)

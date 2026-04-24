@@ -31,6 +31,7 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("DB_PASSWORD", "password")
 	viper.SetDefault("DB_NAME", "crypto_db")
 	viper.SetDefault("JWT_EXPIRATION", "24h")
+	viper.SetDefault("REDPANDA_BROKERS", "")
 	viper.SetDefault("CONSUMER_GROUP", "ledger-service")
 	viper.AutomaticEnv()
 

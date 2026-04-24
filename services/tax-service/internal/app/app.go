@@ -85,6 +85,7 @@ func Run() error {
 
 	// Internal admin endpoints.
 	app.POST("/internal/tax/recompute", h.RecomputeUser)
+	app.POST("/internal/tax/tds/import", h.ImportTDS)
 
 	// Public API endpoints.
 	app.GET("/api/v1/tax/summary/yearly", h.YearlySummary)

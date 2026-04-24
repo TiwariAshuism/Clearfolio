@@ -12,6 +12,7 @@ import (
 )
 
 func TestBuildScheduleVDAFile(t *testing.T) {
+	actual := int64(900)
 	file, err := buildScheduleVDAFile([]repository.ScheduleVDARow{
 		{
 			Asset:            "BTC",
@@ -24,6 +25,7 @@ func TestBuildScheduleVDAFile(t *testing.T) {
 			ProfitPaise:      20000,
 			TaxPaise:         6000,
 			TDSPaise:         1000,
+			ActualTDSPaise:   &actual,
 			SellOccurredAt:   time.Date(2026, time.April, 24, 0, 0, 0, 0, time.UTC),
 			BuyOccurredAt:    time.Date(2025, time.December, 12, 0, 0, 0, 0, time.UTC),
 			SellSource:       "binance",
@@ -55,15 +57,19 @@ func TestBuildScheduleVDAFile(t *testing.T) {
 	if !strings.Contains(content, "date_of_acquisition,date_of_transfer,asset,qty") {
 		t.Fatalf("missing csv header: %s", content)
 	}
+	if !strings.Contains(content, "actual_tds_inr_paise,tds_delta_inr_paise") {
+		t.Fatalf("missing tds reconciliation header fields: %s", content)
+	}
 	if !strings.Contains(content, "sell_order_id,buy_order_id,sell_trade_id,buy_trade_id,sell_transaction_type,buy_transaction_type") {
 		t.Fatalf("missing audit header fields: %s", content)
 	}
-	if !strings.Contains(content, "BTC,0.1,100000,80000,1000,20000,6000,1000,sell-1,buy-1,binance,binance,wallet-a,wallet-b,grp-sell,grp-buy,ord-sell,ord-buy,trade-sell,trade-buy,SELL,BUY") {
+	if !strings.Contains(content, "BTC,0.1,100000,80000,1000,20000,6000,1000,900,-100,sell-1,buy-1,binance,binance,wallet-a,wallet-b,grp-sell,grp-buy,ord-sell,ord-buy,trade-sell,trade-buy,SELL,BUY") {
 		t.Fatalf("missing csv row: %s", content)
 	}
 }
 
 func TestScheduleVDAItemIncludesAuditFields(t *testing.T) {
+	actual := int64(1500)
 	item := scheduleVDAItem(repository.ScheduleVDARow{
 		Asset:               "BTC",
 		SellEntryID:         "sell-1",
@@ -75,6 +81,7 @@ func TestScheduleVDAItemIncludesAuditFields(t *testing.T) {
 		ProfitPaise:         30000,
 		TaxPaise:            9000,
 		TDSPaise:            1500,
+		ActualTDSPaise:      &actual,
 		SellOccurredAt:      time.Date(2026, time.April, 24, 0, 0, 0, 0, time.UTC),
 		BuyOccurredAt:       time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
 		SellSource:          "binance",
@@ -97,12 +104,18 @@ func TestScheduleVDAItemIncludesAuditFields(t *testing.T) {
 	if got, want := item["sell_transaction_type"], "SPEND"; got != want {
 		t.Fatalf("sell_transaction_type = %v, want %v", got, want)
 	}
+	if got, want := item["actual_tds_inr_paise"], int64(1500); got != want {
+		t.Fatalf("actual_tds_inr_paise = %v, want %v", got, want)
+	}
+	if got, want := item["tds_delta_inr_paise"], int64(0); got != want {
+		t.Fatalf("tds_delta_inr_paise = %v, want %v", got, want)
+	}
 	if got, want := item["fee_inr_paise"], int64(500); got != want {
 		t.Fatalf("fee_inr_paise = %v, want %v", got, want)
 	}
 }
 
-func TestLedgerTradeToEntry_RecomputeFeePolicyKeepsFeesOutOfProfit(t *testing.T) {
+func TestLedgerTradeToEntry_RecomputeFeePolicy_BuyFeesIncludedSellFeesNotDeducted(t *testing.T) {
 	buy, err := ledgerTradeToEntry("u1", repository.LedgerTrade{
 		EntryID:      "buy-1",
 		Asset:        "BTC",
@@ -144,7 +157,8 @@ func TestLedgerTradeToEntry_RecomputeFeePolicyKeepsFeesOutOfProfit(t *testing.T)
 	if len(matches) != 1 {
 		t.Fatalf("matches = %d, want 1", len(matches))
 	}
-	if got, want := matches[0].ProfitINRPaise, int64(50_00); got != want {
+	// profit = proceeds - (cost + buy_fee). sell_fee is tracked but not deducted.
+	if got, want := matches[0].ProfitINRPaise, int64(45_00); got != want {
 		t.Fatalf("profit = %d, want %d", got, want)
 	}
 	if got, want := matches[0].FeeINRPaise, int64(7_00); got != want {

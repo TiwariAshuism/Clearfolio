@@ -96,7 +96,15 @@ func (c *PipelineConsumer) Run(ctx context.Context) {
 	for {
 		msg, err := c.r.FetchMessage(ctx)
 		if err != nil {
-			return
+			if ctx.Err() != nil {
+				return
+			}
+			c.log.Warn("kafka fetch failed", "err", err)
+			time.Sleep(backoff)
+			if backoff < 30*time.Second {
+				backoff *= 2
+			}
+			continue
 		}
 
 		var tx TransactionProcessedPayload
@@ -141,10 +149,19 @@ func (c *PipelineConsumer) ingest(ctx context.Context, tx TransactionProcessedPa
 	// Backward compatibility: metadata remains optional; if we have no additional
 	// audit fields beyond transaction_type, we omit it and allow the repository
 	// to default to {"transaction_type": "<TYPE>"}.
+	//
+	// For virtual types normalized into BUY/SELL legs (e.g. SWAP, SPEND), we
+	// persist transaction_type from Category so recompute can recover the
+	// original semantics.
 	var metadataJSON []byte
-	if strings.TrimSpace(tx.OrderID) != "" || strings.TrimSpace(tx.TradeID) != "" {
+	txTypeForMetadata := tx.Type
+	switch strings.ToUpper(strings.TrimSpace(tx.Category)) {
+	case "SWAP", "SPEND":
+		txTypeForMetadata = strings.ToUpper(strings.TrimSpace(tx.Category))
+	}
+	if strings.TrimSpace(tx.OrderID) != "" || strings.TrimSpace(tx.TradeID) != "" || txTypeForMetadata != tx.Type {
 		meta := map[string]any{
-			"transaction_type": tx.Type,
+			"transaction_type": txTypeForMetadata,
 		}
 		if oid := strings.TrimSpace(tx.OrderID); oid != "" {
 			meta["order_id"] = oid
@@ -189,13 +206,23 @@ func (c *PipelineConsumer) ingest(ctx context.Context, tx TransactionProcessedPa
 	// Emit ledger.updated.v1 for downstream consumers (tax, portfolio, insights).
 	// We publish after commit; duplicates are acceptable and should be handled by
 	// consumers via idempotency.
+	entryType := ""
+	switch tx.Type {
+	case "BUY":
+		entryType = "INFLOW"
+	case "SELL":
+		entryType = "OUTFLOW"
+	}
 	_ = events.PublishLedgerUpdated(ctx, c.pub, events.LedgerUpdatedPayload{
 		ID:           tx.ID,
 		UserID:       tx.UserID,
 		Type:         tx.Type,
+		EntryType:    entryType,
+		TransactionType: txTypeForMetadata,
 		Asset:        tx.Asset,
 		Amount:       tx.Amount,
 		ValueINRPaise: tx.ValueInINRPaise,
+		FeeINRPaise:  tx.FeeValueInINRPaise,
 		FeeValueINRPaise: tx.FeeValueInINRPaise,
 		Timestamp:    tx.Timestamp.UTC(),
 		GroupID:      tx.GroupID,

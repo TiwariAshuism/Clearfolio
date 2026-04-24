@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/calculator"
@@ -67,6 +68,11 @@ func ledgerTradeToEntry(userID string, t repository.LedgerTrade) (calculator.Led
 	switch t.Kind {
 	case "BUY":
 		typ = calculator.LedgerEntryBuy
+		// Policy: BUY-side fees are treated as acquisition costs and included
+		// in cost basis for 115BBH gain computation.
+		if feePaise > 0 {
+			valuePaise += feePaise
+		}
 	case "SELL":
 		typ = calculator.LedgerEntrySell
 	default:
@@ -413,6 +419,71 @@ func (h *TaxHandler) ListRealized(ctx *gofr.Context) (interface{}, error) {
 	return map[string]any{"items": rows}, nil
 }
 
+type importTDSRequest struct {
+	Items []struct {
+		SellEntryID string     `json:"sell_entry_id"`
+		TDSPaise    int64      `json:"tds_inr_paise"`
+		DeductedAt  *time.Time `json:"deducted_at,omitempty"`
+		Source      string     `json:"source,omitempty"`
+	} `json:"items"`
+}
+
+func (h *TaxHandler) ImportTDS(ctx *gofr.Context) (interface{}, error) {
+	userID, err := h.requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var req importTDSRequest
+	if err := ctx.Bind(&req); err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"items"}}
+	}
+
+	dbtx, err := h.repo.BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dbtx.Rollback(ctx) }()
+
+	if err := h.repo.WithUserLock(ctx, dbtx, userID); err != nil {
+		return nil, err
+	}
+
+	var upserted int
+	for _, it := range req.Items {
+		if strings.TrimSpace(it.SellEntryID) == "" || it.TDSPaise < 0 {
+			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"items"}}
+		}
+		var src *string
+		if strings.TrimSpace(it.Source) != "" {
+			s := strings.TrimSpace(it.Source)
+			src = &s
+		}
+		if err := h.repo.UpsertTDSDeduction(ctx, dbtx, repository.TDSDeductionUpsert{
+			UserID:      userID,
+			SellEntryID: strings.TrimSpace(it.SellEntryID),
+			TDSPaise:    it.TDSPaise,
+			DeductedAt:  it.DeductedAt,
+			Source:      src,
+		}); err != nil {
+			return nil, err
+		}
+		upserted++
+	}
+
+	if err := dbtx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"status":   "ok",
+		"upserted": upserted,
+	}, nil
+}
+
 func (h *TaxHandler) ListUnmatched(ctx *gofr.Context) (interface{}, error) {
 	userID, err := h.requireUserID(ctx)
 	if err != nil {
@@ -474,6 +545,12 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 }
 
 func scheduleVDAItem(r repository.ScheduleVDARow) map[string]any {
+	var actual any = nil
+	var delta any = nil
+	if r.ActualTDSPaise != nil {
+		actual = *r.ActualTDSPaise
+		delta = *r.ActualTDSPaise - r.TDSPaise
+	}
 	return map[string]any{
 		"date_of_acquisition":   r.BuyOccurredAt.UTC().Format("2006-01-02"),
 		"date_of_transfer":      r.SellOccurredAt.UTC().Format("2006-01-02"),
@@ -485,6 +562,8 @@ func scheduleVDAItem(r repository.ScheduleVDARow) map[string]any {
 		"gain_inr_paise":        r.ProfitPaise,
 		"tax_inr_paise":         r.TaxPaise,
 		"tds_inr_paise":         r.TDSPaise,
+		"actual_tds_inr_paise":  actual,
+		"tds_delta_inr_paise":   delta,
 		"sell_tx_id":            r.SellEntryID,
 		"buy_tx_id":             r.BuyEntryID,
 		"sell_source":           r.SellSource,
@@ -516,6 +595,8 @@ func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error)
 		"gain_inr_paise",
 		"tax_inr_paise",
 		"tds_inr_paise",
+		"actual_tds_inr_paise",
+		"tds_delta_inr_paise",
 		"sell_tx_id",
 		"buy_tx_id",
 		"sell_source",
@@ -534,6 +615,12 @@ func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error)
 		return nil, err
 	}
 	for _, r := range rows {
+		actualTDS := ""
+		tdsDelta := ""
+		if r.ActualTDSPaise != nil {
+			actualTDS = fmt.Sprintf("%d", *r.ActualTDSPaise)
+			tdsDelta = fmt.Sprintf("%d", *r.ActualTDSPaise-r.TDSPaise)
+		}
 		if err := w.Write([]string{
 			r.BuyOccurredAt.UTC().Format("2006-01-02"),
 			r.SellOccurredAt.UTC().Format("2006-01-02"),
@@ -545,6 +632,8 @@ func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error)
 			fmt.Sprintf("%d", r.ProfitPaise),
 			fmt.Sprintf("%d", r.TaxPaise),
 			fmt.Sprintf("%d", r.TDSPaise),
+			actualTDS,
+			tdsDelta,
 			r.SellEntryID,
 			r.BuyEntryID,
 			r.SellSource,

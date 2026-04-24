@@ -100,6 +100,19 @@ func TestListScheduleVDAInRange_PopulatesAuditFieldsFromLedgerMetadata(t *testin
 		_, _ = pool.Exec(ctx, `DELETE FROM realized_gains WHERE user_id = $1 AND sell_entry_id = $2 AND buy_entry_id = $3`, userID, sellID, buyID)
 	})
 
+	// Insert an actual TDS deduction for reconciliation.
+	_, err = pool.Exec(ctx, `
+		INSERT INTO tax_tds_deductions (
+			id, user_id, sell_entry_id, tds_paise, deducted_at, source, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, uuid.New(), userID, sellID, int64(2_00), time.Now().UTC(), "bank", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("insert tds deduction: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM tax_tds_deductions WHERE user_id = $1 AND sell_entry_id = $2`, userID, sellID)
+	})
+
 	from := time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2027, time.April, 1, 0, 0, 0, 0, time.UTC)
 
@@ -129,6 +142,12 @@ func TestListScheduleVDAInRange_PopulatesAuditFieldsFromLedgerMetadata(t *testin
 	}
 	if got, want := r.BuyTransactionType, "BUY"; got != want {
 		t.Fatalf("buy_transaction_type = %q, want %q", got, want)
+	}
+	if r.ActualTDSPaise == nil {
+		t.Fatalf("expected actual tds to be populated")
+	}
+	if got, want := *r.ActualTDSPaise, int64(2_00); got != want {
+		t.Fatalf("actual_tds_paise = %d, want %d", got, want)
 	}
 }
 

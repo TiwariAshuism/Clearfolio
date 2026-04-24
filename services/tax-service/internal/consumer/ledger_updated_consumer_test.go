@@ -7,7 +7,7 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/calculator"
 )
 
-func TestPayloadToLedgerEntry_BuyKeepsFeeSeparate(t *testing.T) {
+func TestPayloadToLedgerEntry_BuyFeeIncludedInCostBasis(t *testing.T) {
 	value := int64(100_00)
 	fee := int64(5_00)
 	p := LedgerUpdatedPayload{
@@ -25,8 +25,8 @@ func TestPayloadToLedgerEntry_BuyKeepsFeeSeparate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("payloadToLedgerEntry: %v", err)
 	}
-	if e.ValueINRPaise != 100_00 {
-		t.Fatalf("expected buy value 10000 paise, got %d", e.ValueINRPaise)
+	if e.ValueINRPaise != 105_00 {
+		t.Fatalf("expected buy value 10500 paise (cost basis), got %d", e.ValueINRPaise)
 	}
 	if e.FeeINRPaise != 5_00 {
 		t.Fatalf("expected fee preserved separately, got %d", e.FeeINRPaise)
@@ -140,7 +140,7 @@ func TestPayloadToLedgerEntry_SwapRequiresDirectionAndMapsByEntryType(t *testing
 	}
 }
 
-func TestIncrementalFeePolicy_ProfitExcludesBuyAndSellFees(t *testing.T) {
+func TestIncrementalFeePolicy_BuyFeesIncludedSellFeesNotDeducted(t *testing.T) {
 	buyValue := int64(100_00)
 	buyFee := int64(5_00)
 	sellValue := int64(150_00)
@@ -188,7 +188,8 @@ func TestIncrementalFeePolicy_ProfitExcludesBuyAndSellFees(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("matches = %d, want 1", len(matches))
 	}
-	if got, want := matches[0].ProfitINRPaise, int64(50_00); got != want {
+	// profit = proceeds - (cost + buy_fee). sell_fee is tracked but not deducted.
+	if got, want := matches[0].ProfitINRPaise, int64(45_00); got != want {
 		t.Fatalf("profit = %d, want %d", got, want)
 	}
 	if got, want := matches[0].FeeINRPaise, sellFee; got != want {
