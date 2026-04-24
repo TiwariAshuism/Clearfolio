@@ -53,6 +53,10 @@ type Service struct {
 	publisher events.Publisher
 
 	inflight sync.Map
+
+	cmc cmcClient
+	historicalTTL time.Duration
+	cmcIDCache sync.Map
 }
 
 func New(
@@ -92,6 +96,101 @@ func New(
 		metrics:   metrics,
 		publisher: publisher,
 	}
+}
+
+type cmcClient interface {
+	Name() string
+	MapSymbolToID(ctx context.Context, symbol string) (int, error)
+	QuotesHistorical(ctx context.Context, id int, timeStart time.Time, timeEnd time.Time, interval string, convert string) ([]model.HistoricalPoint, error)
+}
+
+func (s *Service) SetCoinMarketCapClient(cmc cmcClient, historicalTTL time.Duration) {
+	s.cmc = cmc
+	if historicalTTL > 0 {
+		s.historicalTTL = historicalTTL
+	} else {
+		s.historicalTTL = time.Hour
+	}
+}
+
+type historicalCache interface {
+	GetHistorical(ctx context.Context, asset string, from string, to string, interval string, convert string) ([]model.HistoricalPoint, error)
+	SetHistorical(ctx context.Context, asset string, from string, to string, interval string, convert string, points []model.HistoricalPoint, ttl time.Duration) error
+}
+
+func (s *Service) GetHistorical(ctx context.Context, asset string, from time.Time, to time.Time, interval string) ([]model.HistoricalPoint, error) {
+	a, err := normalizeAsset(asset)
+	if err != nil {
+		return nil, err
+	}
+	if s.cmc == nil {
+		return nil, fmt.Errorf("coinmarketcap not configured")
+	}
+	if interval == "" {
+		interval = "daily"
+	}
+
+	convert := "INR"
+	fromKey := from.UTC().Format("2006-01-02")
+	toKey := to.UTC().Format("2006-01-02")
+
+	if hc, ok := s.cache.(historicalCache); ok && s.historicalTTL > 0 {
+		if pts, err := hc.GetHistorical(ctx, a, fromKey, toKey, interval, convert); err == nil {
+			return pts, nil
+		}
+	}
+
+	var id int
+	if v, ok := s.cmcIDCache.Load(a); ok {
+		id = v.(int)
+	} else {
+		got, err := s.cmc.MapSymbolToID(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+		id = got
+		s.cmcIDCache.Store(a, id)
+	}
+
+	pts, err := s.cmc.QuotesHistorical(ctx, id, from, to, interval, convert)
+	if err != nil {
+		return nil, err
+	}
+
+	if hc, ok := s.cache.(historicalCache); ok && s.historicalTTL > 0 {
+		_ = hc.SetHistorical(ctx, a, fromKey, toKey, interval, convert, pts, s.historicalTTL)
+	}
+
+	return pts, nil
+}
+
+// UpsertTradePriceUSDT is used by websocket streamers to push prices into cache.
+// It normalizes USDT prices to INR (using the service FX mechanism) and updates
+// the quote cache, preserving the cache TTL policy.
+func (s *Service) UpsertTradePriceUSDT(ctx context.Context, asset string, priceUSDT float64, ts time.Time, source string) error {
+	a, err := normalizeAsset(asset)
+	if err != nil {
+		return err
+	}
+	if priceUSDT <= 0 {
+		return fmt.Errorf("invalid price")
+	}
+	if s.cache == nil {
+		return nil
+	}
+
+	fx, err := s.getUSDTINR(ctx)
+	if err != nil {
+		return err
+	}
+	q := model.Quote{
+		Asset:     a,
+		Price:     priceUSDT * fx,
+		Currency:  "INR",
+		Timestamp: ts.UTC(),
+		Source:    source,
+	}
+	return s.cache.SetQuote(ctx, q, s.cfg.PriceTTL)
 }
 
 func normalizeAsset(asset string) (string, error) {

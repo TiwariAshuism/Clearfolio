@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -112,6 +113,51 @@ func (h *Handler) ReloadScheduler(ctx *gofr.Context) (any, error) {
 		"top_refresh_interval": cfg.TopRefreshInterval.String(),
 		"other_assets": cfg.OtherAssetsCSV,
 		"other_refresh_interval": cfg.OtherRefreshInterval.String(),
+	}, nil
+}
+
+func (h *Handler) Historical(ctx *gofr.Context) (any, error) {
+	asset := ctx.PathParam("asset")
+	if strings.TrimSpace(asset) == "" {
+		return nil, gofrhttp.ErrorMissingParam{Params: []string{"asset"}}
+	}
+
+	fromRaw := strings.TrimSpace(ctx.Param("from"))
+	toRaw := strings.TrimSpace(ctx.Param("to"))
+	interval := strings.TrimSpace(ctx.Param("interval"))
+	if interval == "" {
+		interval = "daily"
+	}
+
+	if fromRaw == "" || toRaw == "" {
+		return nil, gofrhttp.ErrorMissingParam{Params: []string{"from", "to"}}
+	}
+
+	from, err := time.Parse("2006-01-02", fromRaw)
+	if err != nil {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"from"}}
+	}
+	to, err := time.Parse("2006-01-02", toRaw)
+	if err != nil {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"to"}}
+	}
+	if !to.After(from) {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"range"}}
+	}
+
+	pts, err := h.svc.GetHistorical(ctx.Context, asset, from, to, interval)
+	if err != nil {
+		return nil, fmt.Errorf("historical: %w", err)
+	}
+
+	return map[string]any{
+		"asset":    strings.ToUpper(strings.TrimSpace(asset)),
+		"from":     from.UTC().Format("2006-01-02"),
+		"to":       to.UTC().Format("2006-01-02"),
+		"interval": interval,
+		"currency": "INR",
+		"count":    len(pts),
+		"items":    pts,
 	}, nil
 }
 

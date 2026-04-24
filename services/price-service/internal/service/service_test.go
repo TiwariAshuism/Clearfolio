@@ -221,6 +221,51 @@ func TestGetPrices_UsesBatchCache_WhenAvailable(t *testing.T) {
 	}
 }
 
+type stubCMC struct {
+	id int
+}
+
+func (s stubCMC) Name() string { return "coinmarketcap" }
+
+func (s stubCMC) MapSymbolToID(_ context.Context, _ string) (int, error) {
+	return s.id, nil
+}
+
+func (s stubCMC) QuotesHistorical(
+	_ context.Context,
+	_ int,
+	_ time.Time,
+	_ time.Time,
+	_ string,
+	_ string,
+) ([]model.HistoricalPoint, error) {
+	return []model.HistoricalPoint{
+		{Timestamp: time.Now().UTC(), Price: 1.23, Currency: "INR", Source: "coinmarketcap"},
+	}, nil
+}
+
+func TestGetHistorical_UsesCMC(t *testing.T) {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	reg := prometheus.NewRegistry()
+	m := observability.NewMetrics(reg)
+
+	svc := New(nil, nil, nil, Config{}, log, m, nil)
+	svc.SetCoinMarketCapClient(stubCMC{id: 1}, time.Minute)
+
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	pts, err := svc.GetHistorical(context.Background(), "BTC", from, to, "daily")
+	if err != nil {
+		t.Fatalf("expected success, got err: %v", err)
+	}
+	if len(pts) != 1 {
+		t.Fatalf("points=%d want 1", len(pts))
+	}
+	if pts[0].Currency != "INR" {
+		t.Fatalf("currency=%q want INR", pts[0].Currency)
+	}
+}
+
 // cacheAdapter adapts stubCache to the real cache.PriceCache methods used by Service.
 // This avoids pulling redis into unit tests.
 type cacheAdapter stubCache

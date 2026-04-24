@@ -3,8 +3,6 @@
 ## P2 — Nice to have (product extensions)
 
 ### **Price service**
-- [ ] Historical prices API (timeseries) for charts and auditability
-- [ ] Websocket streaming price feed (server push)
 - [ ] Multi-exchange aggregation (median/weighted) + outlier detection
 
 ---

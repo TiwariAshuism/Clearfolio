@@ -33,6 +33,13 @@ type Config struct {
 	CoinGeckoAPIKey  string
 	CoinGeckoAssetMapJSON string
 
+	CoinMarketCapBaseURL string
+	CoinMarketCapAPIKey  string
+	HistoricalTTL         time.Duration
+
+	EnableBinanceWS bool
+	BinanceWSURL    string
+
 	GlitchMaxPct float64
 	GlitchWindow time.Duration
 
@@ -65,6 +72,13 @@ func LoadConfig() (Config, error) {
 	v.SetDefault("COINGECKO_BASE_URL", "https://api.coingecko.com/api/v3")
 	v.SetDefault("COINGECKO_ASSET_MAP_JSON", "")
 
+	v.SetDefault("COINMARKETCAP_BASE_URL", "https://pro-api.coinmarketcap.com")
+	v.SetDefault("COINMARKETCAP_API_KEY", "")
+	v.SetDefault("HISTORICAL_TTL", "1h")
+
+	v.SetDefault("ENABLE_BINANCE_WS", false)
+	v.SetDefault("BINANCE_WS_URL", "")
+
 	v.SetDefault("GLITCH_MAX_PCT", 0.20)
 	v.SetDefault("GLITCH_WINDOW", "1s")
 
@@ -76,6 +90,11 @@ func LoadConfig() (Config, error) {
 	priceTTL, err := time.ParseDuration(v.GetString("PRICE_TTL"))
 	if err != nil {
 		return Config{}, fmt.Errorf("parse PRICE_TTL: %w", err)
+	}
+
+	historicalTTL, err := time.ParseDuration(v.GetString("HISTORICAL_TTL"))
+	if err != nil {
+		return Config{}, fmt.Errorf("parse HISTORICAL_TTL: %w", err)
 	}
 
 	topEvery, err := time.ParseDuration(v.GetString("TOP_REFRESH_INTERVAL"))
@@ -118,6 +137,13 @@ func LoadConfig() (Config, error) {
 		CoinGeckoBaseURL: v.GetString("COINGECKO_BASE_URL"),
 		CoinGeckoAPIKey:  v.GetString("COINGECKO_API_KEY"),
 		CoinGeckoAssetMapJSON: v.GetString("COINGECKO_ASSET_MAP_JSON"),
+
+		CoinMarketCapBaseURL: v.GetString("COINMARKETCAP_BASE_URL"),
+		CoinMarketCapAPIKey:  v.GetString("COINMARKETCAP_API_KEY"),
+		HistoricalTTL:         historicalTTL,
+
+		EnableBinanceWS: v.GetBool("ENABLE_BINANCE_WS"),
+		BinanceWSURL:    v.GetString("BINANCE_WS_URL"),
 
 		GlitchMaxPct: v.GetFloat64("GLITCH_MAX_PCT"),
 		GlitchWindow: glitchWindow,

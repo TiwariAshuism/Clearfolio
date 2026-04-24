@@ -37,6 +37,10 @@ func fxKey(pair string) string {
 	return fmt.Sprintf("fx:%s", pair)
 }
 
+func historicalKey(asset string, from string, to string, interval string, convert string) string {
+	return fmt.Sprintf("hist:%s:%s:%s:%s:%s", asset, from, to, interval, convert)
+}
+
 func (c *PriceCache) GetQuote(ctx context.Context, asset string) (model.Quote, error) {
 	raw, err := c.rdb.Get(ctx, priceKey(asset)).Result()
 	if err != nil {
@@ -118,5 +122,45 @@ func (c *PriceCache) SetFX(ctx context.Context, pair string, value float64, ttl 
 		return err
 	}
 	return c.rdb.Set(ctx, fxKey(pair), b, ttl).Err()
+}
+
+func (c *PriceCache) GetHistorical(
+	ctx context.Context,
+	asset string,
+	from string,
+	to string,
+	interval string,
+	convert string,
+) ([]model.HistoricalPoint, error) {
+	raw, err := c.rdb.Get(ctx, historicalKey(asset, from, to, interval, convert)).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, ErrCacheMiss
+		}
+		return nil, err
+	}
+
+	var pts []model.HistoricalPoint
+	if err := json.Unmarshal([]byte(raw), &pts); err != nil {
+		return nil, err
+	}
+	return pts, nil
+}
+
+func (c *PriceCache) SetHistorical(
+	ctx context.Context,
+	asset string,
+	from string,
+	to string,
+	interval string,
+	convert string,
+	points []model.HistoricalPoint,
+	ttl time.Duration,
+) error {
+	b, err := json.Marshal(points)
+	if err != nil {
+		return err
+	}
+	return c.rdb.Set(ctx, historicalKey(asset, from, to, interval, convert), b, ttl).Err()
 }
 
