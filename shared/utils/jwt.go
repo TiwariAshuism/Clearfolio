@@ -60,6 +60,21 @@ func (m *JWTManager) Generate(userID uint64) (string, int64, error) {
 }
 
 func (m *JWTManager) Verify(tokenString string) (*UserClaims, error) {
+	claims, err := m.VerifyDetailed(tokenString)
+	if err != nil {
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			return nil, ErrExpiredToken
+		}
+		return nil, ErrInvalidToken
+	}
+	return claims, nil
+}
+
+// VerifyDetailed parses and validates the JWT and returns the underlying
+// parse/validation error for debugging/telemetry purposes.
+//
+// Callers that want stable error categories should use Verify instead.
+func (m *JWTManager) VerifyDetailed(tokenString string) (*UserClaims, error) {
 	token, err := jwt.ParseWithClaims(
 		tokenString,
 		&UserClaims{},
@@ -72,10 +87,7 @@ func (m *JWTManager) Verify(tokenString string) (*UserClaims, error) {
 	)
 
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
-			return nil, ErrExpiredToken
-		}
-		return nil, ErrInvalidToken
+		return nil, err
 	}
 
 	claims, ok := token.Claims.(*UserClaims)

@@ -25,26 +25,51 @@ type Config struct {
 }
 
 func LoadConfig() (*Config, error) {
-	viper.SetDefault("PORT", "8080")
-	viper.SetDefault("DB_HOST", "localhost")
-	viper.SetDefault("DB_PORT", "5432")
-	viper.SetDefault("DB_USER", "user")
-	viper.SetDefault("DB_PASSWORD", "password")
-	viper.SetDefault("DB_NAME", "crypto_db")
-	viper.SetDefault("JWT_EXPIRATION", "24h")
-	viper.SetDefault("AUTH_RATE_LIMIT_RPS", 15.0)
-	viper.SetDefault("AUTH_RATE_LIMIT_BURST", 30)
-	viper.AutomaticEnv()
+	v := viper.New()
 
-	var config Config
-	if err := viper.Unmarshal(&config); err != nil {
-		return nil, err
+	v.SetDefault("PORT", "8080")
+	v.SetDefault("DB_HOST", "localhost")
+	v.SetDefault("DB_PORT", "5432")
+	v.SetDefault("DB_USER", "user")
+	v.SetDefault("DB_PASSWORD", "password")
+	v.SetDefault("DB_NAME", "crypto_db")
+	v.SetDefault("JWT_EXPIRATION", "24h")
+	v.SetDefault("AUTH_RATE_LIMIT_RPS", 15.0)
+	v.SetDefault("AUTH_RATE_LIMIT_BURST", 30)
+	v.AutomaticEnv()
+
+	jwtExp, err := time.ParseDuration(v.GetString("JWT_EXPIRATION"))
+	if err != nil {
+		return nil, fmt.Errorf("parse JWT_EXPIRATION: %w", err)
 	}
 
-	if config.DBURL == "" {
-		config.DBURL = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
-			config.DBUser, config.DBPassword, config.DBHost, config.DBPort, config.DBName)
+	cfg := Config{
+		Port:        v.GetString("PORT"),
+		DBHost:      v.GetString("DB_HOST"),
+		DBPort:      v.GetString("DB_PORT"),
+		DBUser:      v.GetString("DB_USER"),
+		DBPassword:  v.GetString("DB_PASSWORD"),
+		DBName:      v.GetString("DB_NAME"),
+		DBURL:       v.GetString("DB_URL"),
+		JWTSecret:   v.GetString("JWT_SECRET"),
+		JWTIssuer:   v.GetString("JWT_ISSUER"),
+		JWTAudience: v.GetString("JWT_AUDIENCE"),
+		JWTExpiration: jwtExp,
+		RedpandaBrokers: v.GetString("REDPANDA_BROKERS"),
+		AuthRatePerSec:  v.GetFloat64("AUTH_RATE_LIMIT_RPS"),
+		AuthRateBurst:   v.GetInt("AUTH_RATE_LIMIT_BURST"),
 	}
 
-	return &config, nil
+	if cfg.DBURL == "" {
+		cfg.DBURL = fmt.Sprintf(
+			"postgres://%s:%s@%s:%s/%s?sslmode=disable",
+			cfg.DBUser,
+			cfg.DBPassword,
+			cfg.DBHost,
+			cfg.DBPort,
+			cfg.DBName,
+		)
+	}
+
+	return &cfg, nil
 }

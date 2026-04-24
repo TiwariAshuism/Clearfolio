@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
 
+	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/model"
 	"gofr.dev/pkg/gofr"
 	gofrhttp "gofr.dev/pkg/gofr/http"
@@ -29,6 +31,12 @@ func (h *ManualHandler) IngestNormalized(ctx *gofr.Context) (interface{}, error)
 		return nil, err
 	}
 
+	uid, ok := middleware.UserIDFromContext(ctx.Context)
+	if !ok {
+		return nil, gofrhttp.ErrorMissingParam{Params: []string{"authorization"}}
+	}
+	tokenUserID := fmt.Sprintf("%d", uid)
+
 	tx.UserID = strings.TrimSpace(tx.UserID)
 	tx.Type = strings.ToUpper(strings.TrimSpace(tx.Type))
 	tx.Asset = strings.ToUpper(strings.TrimSpace(tx.Asset))
@@ -43,9 +51,10 @@ func (h *ManualHandler) IngestNormalized(ctx *gofr.Context) (interface{}, error)
 	default:
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"type"}}
 	}
-	if tx.UserID == "" {
+	if tx.UserID != "" && tx.UserID != tokenUserID {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"user_id"}}
 	}
+	tx.UserID = tokenUserID
 	if tx.ID == "" {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"id"}}
 	}

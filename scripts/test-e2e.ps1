@@ -195,7 +195,7 @@ function New-ReferenceId {
 
 function Submit-NormalizedTransaction {
     param([hashtable]$Transaction)
-    return Invoke-Json -Method "POST" -Url "http://localhost:8083/internal/pipeline/ingest" -Body $Transaction
+    return Invoke-Json -Method "POST" -Url "http://localhost:8083/internal/pipeline/ingest" -Body $Transaction -Headers $authHeaders
 }
 
 function Unwrap-Data {

@@ -126,6 +126,8 @@ services:
       - DB_MAX_CONNS=50
       - DB_MIN_CONNS=5
       - REDPANDA_BROKERS=redpanda:29092
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
       # Optional: provide crypto->INR conversion for fee assets like BTC/BNB.
       # Example:
       # - ASSET_INR_RATES_JSON={"BTC":6500000,"BNB":50000}
