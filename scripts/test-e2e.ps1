@@ -4,6 +4,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$GatewayBaseUrl = "http://localhost:8080"
+
 function Write-Step {
     param([string]$Message)
     Write-Host "==> $Message"
@@ -137,10 +139,10 @@ function Ensure-Auth {
     }
 
     try {
-        $login = Invoke-Json -Method "POST" -Url "http://localhost:8081/api/v1/auth/login" -Body $loginBody
+        $login = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/api/v1/auth/login" -Body $loginBody
     } catch {
-        $null = Invoke-Json -Method "POST" -Url "http://localhost:8081/api/v1/auth/register" -Body $loginBody
-        $login = Invoke-Json -Method "POST" -Url "http://localhost:8081/api/v1/auth/login" -Body $loginBody
+        $null = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/api/v1/auth/register" -Body $loginBody
+        $login = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/api/v1/auth/login" -Body $loginBody
     }
 
     $loginData = $login
@@ -195,7 +197,7 @@ function New-ReferenceId {
 
 function Submit-NormalizedTransaction {
     param([hashtable]$Transaction)
-    return Invoke-Json -Method "POST" -Url "http://localhost:8083/internal/pipeline/ingest" -Body $Transaction -Headers $authHeaders
+    return Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/internal/pipeline/ingest" -Body $Transaction -Headers $authHeaders
 }
 
 function Unwrap-Data {
@@ -210,7 +212,7 @@ function Wait-LedgerReference {
     param([string]$ReferenceId)
     Wait-ForCondition -Check {
         try {
-            $timeline = Invoke-Json -Method "GET" -Url "http://localhost:8082/api/v1/ledger/timeline" -Body $null -Headers $authHeaders
+            $timeline = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/ledger/timeline" -Body $null -Headers $authHeaders
             $timelineData = Unwrap-Data -Resp $timeline
             return $timelineData.entries.reference_id -contains $ReferenceId
         } catch {
@@ -222,7 +224,7 @@ function Wait-LedgerReference {
 function Get-LedgerReferenceCount {
     param([string]$ReferenceId)
     try {
-        $timeline = Invoke-Json -Method "GET" -Url "http://localhost:8082/api/v1/ledger/timeline" -Body $null -Headers $authHeaders
+        $timeline = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/ledger/timeline" -Body $null -Headers $authHeaders
         $timelineData = Unwrap-Data -Resp $timeline
         return @($timelineData.entries | Where-Object { $_.reference_id -eq $ReferenceId }).Count
     } catch {
@@ -240,7 +242,7 @@ function Assert-LedgerReferenceCount {
 }
 
 function Recompute-Tax {
-    $recompute = Invoke-Json -Method "POST" -Url "http://localhost:8087/internal/tax/recompute" -Body @{ user_id = $UserId } -Headers $authHeaders
+    $recompute = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/internal/tax/recompute" -Body @{ user_id = $UserId } -Headers $authHeaders
     $recomputeData = Unwrap-Data -Resp $recompute
     Assert-True ($recomputeData.status -eq "ok") "unexpected recompute response: $($recompute | ConvertTo-Json -Compress)"
 }
@@ -272,9 +274,9 @@ $UserId = Get-JwtUserId -Token $jwt
 $authHeaders = @{ Authorization = "Bearer $jwt" }
 
 Write-Step "Waiting for service health endpoints"
-Wait-HttpOk "http://localhost:8083/api/v1/pipeline/health"
-Wait-HttpOk "http://localhost:8082/api/v1/ledger/health" -Headers $authHeaders -TimeoutSec 240
-Wait-HttpOk "http://localhost:8087/api/v1/tax/health" -Headers $authHeaders -TimeoutSec 240
+Wait-HttpOk "$GatewayBaseUrl/api/v1/pipeline/health"
+Wait-HttpOk "$GatewayBaseUrl/api/v1/ledger/health" -Headers $authHeaders -TimeoutSec 240
+Wait-HttpOk "$GatewayBaseUrl/api/v1/tax/health" -Headers $authHeaders -TimeoutSec 240
 
 $buyReferenceId = New-ReferenceId "e2e-buy"
 $buyTrade = @{
@@ -443,14 +445,14 @@ Write-Step "Running deterministic tax recompute"
 Recompute-Tax
 
 Write-Step "Checking Books summary"
-$books = Invoke-Json -Method "GET" -Url "http://localhost:8082/api/v1/books/summary?bucket=month" -Body $null -Headers $authHeaders
+$books = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/books/summary?bucket=month" -Body $null -Headers $authHeaders
 $booksData = Unwrap-Data -Resp $books
 Assert-True ($booksData.derived_from -eq "ledger") "books summary derived_from mismatch"
 Assert-True ($null -ne $booksData.categories.cash) "books summary missing cash category"
 Assert-True ($null -ne $booksData.categories.transfer) "books summary missing transfer category"
 
 Write-Step "Checking Books drilldown for transfer entries"
-$booksTransfers = Invoke-Json -Method "GET" -Url "http://localhost:8082/api/v1/books/entries?category=transfer" -Body $null -Headers $authHeaders
+$booksTransfers = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/books/entries?category=transfer" -Body $null -Headers $authHeaders
 $booksTransfersData = Unwrap-Data -Resp $booksTransfers
 Assert-True ($booksTransfersData.count -ge 1) "expected at least one transfer entry in Books drilldown"
 Assert-True ($booksTransfersData.items.reference_id -contains $transferReferenceId) "transfer reference id missing from Books drilldown"
@@ -460,24 +462,24 @@ $fy = (Get-Date).Year
 if ((Get-Date).Month -lt 4) {
     $fy = $fy - 1
 }
-$incomeEvents = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/income-events?fy=$fy" -Body $null -Headers $authHeaders
+$incomeEvents = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/tax/income-events?fy=$fy" -Body $null -Headers $authHeaders
 $incomeEventsData = Unwrap-Data -Resp $incomeEvents
 Assert-True ($incomeEventsData.items.reference_id -contains $rewardReferenceId) "reward reference id missing from income events"
 
 Write-Step "Checking realized view excludes non-taxable transfer"
-$realized = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/realized?limit=200" -Body $null -Headers $authHeaders
+$realized = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/tax/realized?limit=200" -Body $null -Headers $authHeaders
 $realizedData = Unwrap-Data -Resp $realized
 Assert-True ($realizedData.items.Count -ge 1) "expected at least one realized gain row"
 
 Write-Step "Checking Schedule VDA JSON includes audit fields"
-$schedule = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/reports/schedule-vda?fy=$fy" -Body $null -Headers $authHeaders
+$schedule = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/tax/reports/schedule-vda?fy=$fy" -Body $null -Headers $authHeaders
 $scheduleData = Unwrap-Data -Resp $schedule
 Assert-True ($scheduleData.currency -eq "INR_PAISE") "unexpected schedule vda currency"
 Assert-True ($scheduleData.items.sell_tx_id -contains $sellReferenceId) "SELL reference id missing from schedule vda"
 Assert-True ($scheduleData.items.sell_tx_id -contains $spendReferenceId) "SPEND reference id missing from schedule vda"
 
 Write-Step "Importing actual TDS for SELL and verifying Schedule VDA reflects it"
-$tdsImport = Invoke-Json -Method "POST" -Url "http://localhost:8087/internal/tax/tds/import" -Body @{
+$tdsImport = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/internal/tax/tds/import" -Body @{
     items = @(@{
         sell_entry_id = $sellReferenceId
         tds_inr_paise = 4242
@@ -487,19 +489,19 @@ $tdsImport = Invoke-Json -Method "POST" -Url "http://localhost:8087/internal/tax
 $tdsImportData = Unwrap-Data -Resp $tdsImport
 Assert-True ($tdsImportData.status -eq "ok") "unexpected tds import response: $($tdsImport | ConvertTo-Json -Compress)"
 
-$schedule2 = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/reports/schedule-vda?fy=$fy" -Body $null -Headers $authHeaders
+$schedule2 = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/tax/reports/schedule-vda?fy=$fy" -Body $null -Headers $authHeaders
 $schedule2Data = Unwrap-Data -Resp $schedule2
 $sellRow = @($schedule2Data.items | Where-Object { $_.sell_tx_id -eq $sellReferenceId })[0]
 Assert-True ($null -ne $sellRow) "expected schedule vda row for sell reference id"
 Assert-True ($sellRow.actual_tds_inr_paise -eq 4242) "expected actual_tds_inr_paise=4242, got $($sellRow.actual_tds_inr_paise)"
 
 Write-Step "Checking Schedule VDA CSV export contains reconciliation columns"
-$csvResp = Invoke-WebRequest -Uri "http://localhost:8087/api/v1/tax/reports/schedule-vda?fy=$fy&format=csv" -Headers $authHeaders -UseBasicParsing
+$csvResp = Invoke-WebRequest -Uri "$GatewayBaseUrl/api/v1/tax/reports/schedule-vda?fy=$fy&format=csv" -Headers $authHeaders -UseBasicParsing
 Assert-True ($csvResp.StatusCode -eq 200) "unexpected schedule vda csv status code $($csvResp.StatusCode)"
 Assert-True ($csvResp.Content -match "actual_tds_inr_paise,tds_delta_inr_paise") "schedule vda csv missing tds reconciliation columns"
 
 Write-Step "Checking tax yearly FY summary"
-$summary = Invoke-Json -Method "GET" -Url "http://localhost:8087/api/v1/tax/summary/yearly?year=$fy&basis=fy" -Body $null -Headers $authHeaders
+$summary = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/tax/summary/yearly?year=$fy&basis=fy" -Body $null -Headers $authHeaders
 $summaryData = Unwrap-Data -Resp $summary
 Assert-True ($summaryData.currency -eq "INR_PAISE") "unexpected tax summary currency"
 

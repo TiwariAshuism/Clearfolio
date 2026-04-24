@@ -290,9 +290,22 @@ services:
     environment:
       - USER_SERVICE_URL=http://user-service:8081
       - LEDGER_SERVICE_URL=http://ledger-service:8082
+      - PIPELINE_SERVICE_URL=http://pipeline-service:8083
+      - PIPELINE_UPLOAD_SERVICE_URL=http://pipeline-service:8084
+      - INSIGHTS_SERVICE_URL=http://insights-service:8085
+      - NOTIFICATION_SERVICE_URL=http://notification-service:8086
+      - TAX_SERVICE_URL=http://tax-service:8087
+      - PORTFOLIO_SERVICE_URL=http://portfolio-service:8088
+      - PRICE_SERVICE_URL=http://price-service:8089
     depends_on:
       - user-service
       - ledger-service
+      - pipeline-service
+      - tax-service
+      - insights-service
+      - portfolio-service
+      - notification-service
+      - price-service
     networks:
       - crypto-network
 

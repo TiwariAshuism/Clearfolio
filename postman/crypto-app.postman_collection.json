@@ -5,15 +5,6 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "USER_BASE_URL", "value": "{{USER_BASE_URL}}" },
-    { "key": "LEDGER_BASE_URL", "value": "{{LEDGER_BASE_URL}}" },
-    { "key": "PIPELINE_BASE_URL", "value": "{{PIPELINE_BASE_URL}}" },
-    { "key": "PIPELINE_UPLOAD_BASE_URL", "value": "{{PIPELINE_UPLOAD_BASE_URL}}" },
-    { "key": "INSIGHTS_BASE_URL", "value": "{{INSIGHTS_BASE_URL}}" },
-    { "key": "NOTIFICATION_BASE_URL", "value": "{{NOTIFICATION_BASE_URL}}" },
-    { "key": "PORTFOLIO_BASE_URL", "value": "{{PORTFOLIO_BASE_URL}}" },
-    { "key": "TAX_BASE_URL", "value": "{{TAX_BASE_URL}}" },
-    { "key": "PRICE_BASE_URL", "value": "{{PRICE_BASE_URL}}" },
     { "key": "API_GATEWAY_BASE_URL", "value": "{{API_GATEWAY_BASE_URL}}" },
     { "key": "JWT_TOKEN", "value": "{{JWT_TOKEN}}" }
   ],
@@ -31,8 +22,8 @@
               "raw": "{\n  \"email\": \"{{USER_EMAIL}}\",\n  \"password\": \"{{USER_PASSWORD}}\"\n}\n"
             },
             "url": {
-              "raw": "{{USER_BASE_URL}}/api/v1/auth/register",
-              "host": ["{{USER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/auth/register",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "auth", "register"]
             }
           }
@@ -63,8 +54,8 @@
               "raw": "{\n  \"email\": \"{{USER_EMAIL}}\",\n  \"password\": \"{{USER_PASSWORD}}\"\n}\n"
             },
             "url": {
-              "raw": "{{USER_BASE_URL}}/api/v1/auth/login",
-              "host": ["{{USER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/auth/login",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "auth", "login"]
             }
           }
@@ -80,8 +71,8 @@
               "raw": "{\n  \"display_name\": \"Ash\"\n}\n"
             },
             "url": {
-              "raw": "{{USER_BASE_URL}}/api/v1/user/profile",
-              "host": ["{{USER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/user/profile",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "user", "profile"]
             }
           }
@@ -102,8 +93,8 @@
               "raw": "{\n  \"user_id\": \"u1\",\n  \"trade\": {\n    \"symbol\": \"BTCUSDT\",\n    \"side\": \"BUY\",\n    \"price\": \"30000\",\n    \"qty\": \"0.1\",\n    \"commission\": \"0.0005\",\n    \"commissionAsset\": \"BTC\",\n    \"order_id\": \"ord_1\",\n    \"trade_id\": \"fill_1\",\n    \"time\": 1767261600000\n  },\n  \"fee_value_in_inr\": 1000\n}\n"
             },
             "url": {
-              "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/binance/trade",
-              "host": ["{{PIPELINE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/pipeline/binance/trade",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "pipeline", "binance", "trade"]
             }
           }
@@ -119,8 +110,8 @@
               "raw": "{\n  \"user_id\": \"u1\",\n  \"csv\": \"symbol,side,price,qty,fee,fee_asset,fee_value_in_inr,order_id,trade_id,timestamp\\nBTCUSDT,BUY,30000,0.1,0.0005,BTC,1000,ord_1,fill_1,2026-01-01T10:00:00Z\\n\"\n}\n"
             },
             "url": {
-              "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/csv/trades",
-              "host": ["{{PIPELINE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/pipeline/csv/trades",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "pipeline", "csv", "trades"]
             }
           }
@@ -136,8 +127,8 @@
               "raw": "{\n  \"id\": \"txn_123\",\n  \"user_id\": \"1\",\n  \"type\": \"BUY\",\n  \"asset\": \"BTC\",\n  \"amount\": \"0.1\",\n  \"price\": \"30000\",\n  \"quote_asset\": \"USDT\",\n  \"value_in_inr_paise\": 25000000,\n  \"fee\": \"0\",\n  \"fee_asset\": \"\",\n  \"fee_value_in_inr_paise\": 0,\n  \"order_id\": \"ord_1\",\n  \"trade_id\": \"fill_1\",\n  \"timestamp\": \"2026-01-01T10:00:00Z\",\n  \"source\": \"manual\"\n}\n"
             },
             "url": {
-              "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/ingest",
-              "host": ["{{PIPELINE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/pipeline/ingest",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "pipeline", "ingest"]
             }
           }
@@ -148,8 +139,8 @@
             "method": "POST",
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "url": {
-              "raw": "{{PIPELINE_UPLOAD_BASE_URL}}/internal/pipeline/csv/upload?user_id=u1",
-              "host": ["{{PIPELINE_UPLOAD_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/pipeline/csv/upload?user_id=u1",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "pipeline", "csv", "upload"],
               "query": [{ "key": "user_id", "value": "u1" }]
             },
@@ -171,8 +162,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{TAX_BASE_URL}}/api/v1/tax/health",
-              "host": ["{{TAX_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/tax/health",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "tax", "health"]
             }
           }
@@ -185,8 +176,8 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"1\"\n}\n" },
             "url": {
-              "raw": "{{TAX_BASE_URL}}/internal/tax/recompute",
-              "host": ["{{TAX_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/tax/recompute",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "tax", "recompute"]
             }
           }
@@ -202,8 +193,8 @@
               "raw": "{\n  \"user_id\": \"1\",\n  \"sell_reference_id\": \"txn_123\",\n  \"tds_in_inr_paise\": 100\n}\n"
             },
             "url": {
-              "raw": "{{TAX_BASE_URL}}/internal/tax/tds/import",
-              "host": ["{{TAX_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/tax/tds/import",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "tax", "tds", "import"]
             }
           }
@@ -214,8 +205,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{TAX_BASE_URL}}/api/v1/tax/realized?limit=200",
-              "host": ["{{TAX_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/tax/realized?limit=200",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "tax", "realized"],
               "query": [{ "key": "limit", "value": "200" }]
             }
@@ -227,8 +218,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{TAX_BASE_URL}}/api/v1/tax/reports/schedule-vda?fy=2026",
-              "host": ["{{TAX_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/tax/reports/schedule-vda?fy=2026",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "tax", "reports", "schedule-vda"],
               "query": [{ "key": "fy", "value": "2026" }]
             }
@@ -244,8 +235,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{PORTFOLIO_BASE_URL}}/api/v1/portfolio/health",
-              "host": ["{{PORTFOLIO_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/portfolio/health",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "portfolio", "health"]
             }
           }
@@ -256,8 +247,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{PORTFOLIO_BASE_URL}}/api/v1/portfolio",
-              "host": ["{{PORTFOLIO_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/portfolio",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "portfolio"]
             }
           }
@@ -268,8 +259,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{PORTFOLIO_BASE_URL}}/api/v1/portfolio/history",
-              "host": ["{{PORTFOLIO_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/portfolio/history",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "portfolio", "history"]
             }
           }
@@ -284,8 +275,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{INSIGHTS_BASE_URL}}/api/v1/insights/health",
-              "host": ["{{INSIGHTS_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/insights/health",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "insights", "health"]
             }
           }
@@ -296,8 +287,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{INSIGHTS_BASE_URL}}/api/v1/insights",
-              "host": ["{{INSIGHTS_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/insights",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "insights"]
             }
           }
@@ -308,8 +299,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "POST",
             "url": {
-              "raw": "{{INSIGHTS_BASE_URL}}/api/v1/insights/{{INSIGHT_ID}}/read",
-              "host": ["{{INSIGHTS_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/insights/{{INSIGHT_ID}}/read",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "insights", "{{INSIGHT_ID}}", "read"]
             }
           }
@@ -324,9 +315,9 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{NOTIFICATION_BASE_URL}}/health",
-              "host": ["{{NOTIFICATION_BASE_URL}}"],
-              "path": ["health"]
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/notifications/health",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
+              "path": ["api", "v1", "notifications", "health"]
             }
           }
         },
@@ -336,8 +327,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "POST",
             "url": {
-              "raw": "{{NOTIFICATION_BASE_URL}}/api/v1/notifications/{{NOTIFICATION_ID}}/open",
-              "host": ["{{NOTIFICATION_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/notifications/{{NOTIFICATION_ID}}/open",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "notifications", "{{NOTIFICATION_ID}}", "open"]
             }
           }
@@ -348,8 +339,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "POST",
             "url": {
-              "raw": "{{NOTIFICATION_BASE_URL}}/api/v1/notifications/{{NOTIFICATION_ID}}/click",
-              "host": ["{{NOTIFICATION_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/notifications/{{NOTIFICATION_ID}}/click",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "notifications", "{{NOTIFICATION_ID}}", "click"]
             }
           }
@@ -364,8 +355,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{PRICE_BASE_URL}}/api/v1/price/health",
-              "host": ["{{PRICE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/price/health",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "price", "health"]
             }
           }
@@ -375,8 +366,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{PRICE_BASE_URL}}/api/v1/price/BTC",
-              "host": ["{{PRICE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/price/BTC",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "price", "BTC"]
             }
           }
@@ -386,8 +377,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{PRICE_BASE_URL}}/api/v1/prices",
-              "host": ["{{PRICE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/prices",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "prices"]
             }
           }
@@ -397,8 +388,8 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{PRICE_BASE_URL}}/api/v1/price/historical/BTC",
-              "host": ["{{PRICE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/price/historical/BTC",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "price", "historical", "BTC"]
             }
           }
@@ -408,8 +399,8 @@
           "request": {
             "method": "POST",
             "url": {
-              "raw": "{{PRICE_BASE_URL}}/internal/price/reload-scheduler",
-              "host": ["{{PRICE_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/price/reload-scheduler",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "price", "reload-scheduler"]
             }
           }
@@ -446,8 +437,8 @@
               "raw": "{\n  \"id\": \"txn_123\",\n  \"type\": \"BUY\",\n  \"asset\": \"BTC\",\n  \"amount\": 0.1,\n  \"price\": 30000,\n  \"value_in_inr\": 3000000,\n  \"fee\": 0.0005,\n  \"fee_asset\": \"BTC\",\n  \"fee_value_in_inr\": 1000,\n  \"timestamp\": \"2026-01-01T10:00:00Z\"\n}\n"
             },
             "url": {
-              "raw": "{{LEDGER_BASE_URL}}/internal/ledger/ingest",
-              "host": ["{{LEDGER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/internal/ledger/ingest",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["internal", "ledger", "ingest"]
             }
           }
@@ -458,8 +449,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/timeline",
-              "host": ["{{LEDGER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/ledger/timeline",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "ledger", "timeline"]
             }
           }
@@ -470,8 +461,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/timeline?from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z",
-              "host": ["{{LEDGER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/ledger/timeline?from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "ledger", "timeline"],
               "query": [
                 { "key": "from", "value": "2026-01-01T00:00:00Z" },
@@ -486,8 +477,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/cashflow",
-              "host": ["{{LEDGER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/ledger/cashflow",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "ledger", "cashflow"]
             }
           }
@@ -498,8 +489,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/cashflow?from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z",
-              "host": ["{{LEDGER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/ledger/cashflow?from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "ledger", "cashflow"],
               "query": [
                 { "key": "from", "value": "2026-01-01T00:00:00Z" },
@@ -514,8 +505,8 @@
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "GET",
             "url": {
-              "raw": "{{LEDGER_BASE_URL}}/api/v1/ledger/daily?day=2026-01-01",
-              "host": ["{{LEDGER_BASE_URL}}"],
+              "raw": "{{API_GATEWAY_BASE_URL}}/api/v1/ledger/daily?day=2026-01-01",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
               "path": ["api", "v1", "ledger", "daily"],
               "query": [{ "key": "day", "value": "2026-01-01" }]
             }
