@@ -11,12 +11,15 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/config"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/handler"
+	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/normalizer"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/service"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/upload"
 	"github.com/ashutoshkumar/crypto-app/shared/db"
+	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"gofr.dev/pkg/gofr"
+	gofrhttp "gofr.dev/pkg/gofr/http"
 )
 
 func Run() error {
@@ -67,6 +70,18 @@ func Run() error {
 
 	ingestHandler := handler.NewIngestHandler(repo, jsonPub, normalizer.Converter{USDINRRate: cfg.USDINRRate, AssetINR: assetRates})
 	manualHandler := handler.NewManualHandler(ingestHandler)
+
+	jwtManager := utils.NewJWTManager(
+		cfg.JWTSecret,
+		cfg.JWTIssuer,
+		cfg.JWTExpiration,
+		cfg.JWTAudience,
+	)
+
+	app.UseMiddleware(
+		gofrhttp.Middleware(middleware.RequestID()),
+		gofrhttp.Middleware(middleware.JWTHTTPMiddleware(jwtManager)),
+	)
 
 	// Ingestion endpoints (internal).
 	app.POST("/internal/pipeline/binance/trade", ingestHandler.IngestBinanceTrade)

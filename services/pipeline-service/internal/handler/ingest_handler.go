@@ -2,10 +2,12 @@ package handler
 
 import (
 	"log/slog"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
+	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/model"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/normalizer"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/parser"
@@ -39,13 +41,25 @@ type binanceIngestRequest struct {
 	Trade       parser.BinanceTrade `json:"trade"`
 }
 
+func requireUserID(ctx *gofr.Context) (string, error) {
+	uid, ok := middleware.UserIDFromContext(ctx.Context)
+	if !ok {
+		return "", gofrhttp.ErrorMissingParam{Params: []string{"authorization"}}
+	}
+	return fmt.Sprintf("%d", uid), nil
+}
+
 func (h *IngestHandler) IngestBinanceTrade(ctx *gofr.Context) (interface{}, error) {
 	var req binanceIngestRequest
 	if err := ctx.Bind(&req); err != nil {
 		return nil, err
 	}
 
-	if req.UserID == "" {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != userID {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"user_id"}}
 	}
 
@@ -59,12 +73,12 @@ func (h *IngestHandler) IngestBinanceTrade(ctx *gofr.Context) (interface{}, erro
 		parsed.FeeValueInINR = &v
 	}
 
-	txNorm, err := normalizer.FromParsedTrade(req.UserID, "binance", parsed, h.conv)
+	txNorm, err := normalizer.FromParsedTrade(userID, "binance", parsed, h.conv)
 	if err != nil {
-		_ = h.repo.AddFailure(ctx, reqIDPtr(req.ReferenceID), &req.UserID, "binance", "normalize", err.Error(), req)
+		_ = h.repo.AddFailure(ctx, reqIDPtr(req.ReferenceID), &userID, "binance", "normalize", err.Error(), req)
 		_ = service.EnqueuePipelineFailed(ctx, h.repo, req.ReferenceID, service.PipelineFailedEvent{
 			ReferenceID: req.ReferenceID,
-			UserID:      req.UserID,
+			UserID:      userID,
 			Source:      "binance",
 			Stage:       "normalize",
 			Error:       err.Error(),
@@ -92,8 +106,11 @@ func (h *IngestHandler) IngestCSV(ctx *gofr.Context) (interface{}, error) {
 		return nil, err
 	}
 
-	userID := strings.TrimSpace(req.UserID)
-	if userID == "" {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != userID {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"user_id"}}
 	}
 

@@ -9,6 +9,12 @@
     { "key": "LEDGER_BASE_URL", "value": "{{LEDGER_BASE_URL}}" },
     { "key": "PIPELINE_BASE_URL", "value": "{{PIPELINE_BASE_URL}}" },
     { "key": "PIPELINE_UPLOAD_BASE_URL", "value": "{{PIPELINE_UPLOAD_BASE_URL}}" },
+    { "key": "INSIGHTS_BASE_URL", "value": "{{INSIGHTS_BASE_URL}}" },
+    { "key": "NOTIFICATION_BASE_URL", "value": "{{NOTIFICATION_BASE_URL}}" },
+    { "key": "PORTFOLIO_BASE_URL", "value": "{{PORTFOLIO_BASE_URL}}" },
+    { "key": "TAX_BASE_URL", "value": "{{TAX_BASE_URL}}" },
+    { "key": "PRICE_BASE_URL", "value": "{{PRICE_BASE_URL}}" },
+    { "key": "API_GATEWAY_BASE_URL", "value": "{{API_GATEWAY_BASE_URL}}" },
     { "key": "JWT_TOKEN", "value": "{{JWT_TOKEN}}" }
   ],
   "item": [
@@ -88,6 +94,7 @@
         {
           "name": "Ingest Binance Trade",
           "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
@@ -104,6 +111,7 @@
         {
           "name": "Ingest CSV Trades (JSON CSV string)",
           "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
@@ -120,11 +128,12 @@
         {
           "name": "Ingest Normalized Transaction (manual)",
           "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"id\": \"txn_123\",\n  \"user_id\": \"u1\",\n  \"type\": \"BUY\",\n  \"asset\": \"BTC\",\n  \"amount\": 0.1,\n  \"price\": 30000,\n  \"value_in_inr\": 3000000,\n  \"fee\": 0.0005,\n  \"fee_asset\": \"BTC\",\n  \"fee_value_in_inr\": 1000,\n  \"order_id\": \"ord_1\",\n  \"trade_id\": \"fill_1\",\n  \"timestamp\": \"2026-01-01T10:00:00Z\",\n  \"source\": \"manual\",\n  \"quote_asset\": \"USDT\",\n  \"value_native\": 3000\n}\n"
+              "raw": "{\n  \"id\": \"txn_123\",\n  \"user_id\": \"1\",\n  \"type\": \"BUY\",\n  \"asset\": \"BTC\",\n  \"amount\": \"0.1\",\n  \"price\": \"30000\",\n  \"quote_asset\": \"USDT\",\n  \"value_in_inr_paise\": 25000000,\n  \"fee\": \"0\",\n  \"fee_asset\": \"\",\n  \"fee_value_in_inr_paise\": 0,\n  \"order_id\": \"ord_1\",\n  \"trade_id\": \"fill_1\",\n  \"timestamp\": \"2026-01-01T10:00:00Z\",\n  \"source\": \"manual\"\n}\n"
             },
             "url": {
               "raw": "{{PIPELINE_BASE_URL}}/internal/pipeline/ingest",
@@ -137,6 +146,7 @@
           "name": "Streaming CSV Upload (multipart/form-data)",
           "request": {
             "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
             "url": {
               "raw": "{{PIPELINE_UPLOAD_BASE_URL}}/internal/pipeline/csv/upload?user_id=u1",
               "host": ["{{PIPELINE_UPLOAD_BASE_URL}}"],
@@ -148,6 +158,275 @@
               "formdata": [
                 { "key": "file", "type": "file", "src": "" }
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "tax-service",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{TAX_BASE_URL}}/api/v1/tax/health",
+              "host": ["{{TAX_BASE_URL}}"],
+              "path": ["api", "v1", "tax", "health"]
+            }
+          }
+        },
+        {
+          "name": "Recompute (internal, Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"1\"\n}\n" },
+            "url": {
+              "raw": "{{TAX_BASE_URL}}/internal/tax/recompute",
+              "host": ["{{TAX_BASE_URL}}"],
+              "path": ["internal", "tax", "recompute"]
+            }
+          }
+        },
+        {
+          "name": "Import TDS (internal, Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"1\",\n  \"sell_reference_id\": \"txn_123\",\n  \"tds_in_inr_paise\": 100\n}\n"
+            },
+            "url": {
+              "raw": "{{TAX_BASE_URL}}/internal/tax/tds/import",
+              "host": ["{{TAX_BASE_URL}}"],
+              "path": ["internal", "tax", "tds", "import"]
+            }
+          }
+        },
+        {
+          "name": "Realized (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{TAX_BASE_URL}}/api/v1/tax/realized?limit=200",
+              "host": ["{{TAX_BASE_URL}}"],
+              "path": ["api", "v1", "tax", "realized"],
+              "query": [{ "key": "limit", "value": "200" }]
+            }
+          }
+        },
+        {
+          "name": "Schedule VDA (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{TAX_BASE_URL}}/api/v1/tax/reports/schedule-vda?fy=2026",
+              "host": ["{{TAX_BASE_URL}}"],
+              "path": ["api", "v1", "tax", "reports", "schedule-vda"],
+              "query": [{ "key": "fy", "value": "2026" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "portfolio-service",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{PORTFOLIO_BASE_URL}}/api/v1/portfolio/health",
+              "host": ["{{PORTFOLIO_BASE_URL}}"],
+              "path": ["api", "v1", "portfolio", "health"]
+            }
+          }
+        },
+        {
+          "name": "Get Portfolio (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{PORTFOLIO_BASE_URL}}/api/v1/portfolio",
+              "host": ["{{PORTFOLIO_BASE_URL}}"],
+              "path": ["api", "v1", "portfolio"]
+            }
+          }
+        },
+        {
+          "name": "History (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{PORTFOLIO_BASE_URL}}/api/v1/portfolio/history",
+              "host": ["{{PORTFOLIO_BASE_URL}}"],
+              "path": ["api", "v1", "portfolio", "history"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "insights-service",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{INSIGHTS_BASE_URL}}/api/v1/insights/health",
+              "host": ["{{INSIGHTS_BASE_URL}}"],
+              "path": ["api", "v1", "insights", "health"]
+            }
+          }
+        },
+        {
+          "name": "List Insights (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "GET",
+            "url": {
+              "raw": "{{INSIGHTS_BASE_URL}}/api/v1/insights",
+              "host": ["{{INSIGHTS_BASE_URL}}"],
+              "path": ["api", "v1", "insights"]
+            }
+          }
+        },
+        {
+          "name": "Mark Insight Read (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "POST",
+            "url": {
+              "raw": "{{INSIGHTS_BASE_URL}}/api/v1/insights/{{INSIGHT_ID}}/read",
+              "host": ["{{INSIGHTS_BASE_URL}}"],
+              "path": ["api", "v1", "insights", "{{INSIGHT_ID}}", "read"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "notification-service",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{NOTIFICATION_BASE_URL}}/health",
+              "host": ["{{NOTIFICATION_BASE_URL}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Track Open (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "POST",
+            "url": {
+              "raw": "{{NOTIFICATION_BASE_URL}}/api/v1/notifications/{{NOTIFICATION_ID}}/open",
+              "host": ["{{NOTIFICATION_BASE_URL}}"],
+              "path": ["api", "v1", "notifications", "{{NOTIFICATION_ID}}", "open"]
+            }
+          }
+        },
+        {
+          "name": "Track Click (Bearer)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{JWT_TOKEN}}", "type": "string" }] },
+            "method": "POST",
+            "url": {
+              "raw": "{{NOTIFICATION_BASE_URL}}/api/v1/notifications/{{NOTIFICATION_ID}}/click",
+              "host": ["{{NOTIFICATION_BASE_URL}}"],
+              "path": ["api", "v1", "notifications", "{{NOTIFICATION_ID}}", "click"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "price-service",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{PRICE_BASE_URL}}/api/v1/price/health",
+              "host": ["{{PRICE_BASE_URL}}"],
+              "path": ["api", "v1", "price", "health"]
+            }
+          }
+        },
+        {
+          "name": "Get Price",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{PRICE_BASE_URL}}/api/v1/price/BTC",
+              "host": ["{{PRICE_BASE_URL}}"],
+              "path": ["api", "v1", "price", "BTC"]
+            }
+          }
+        },
+        {
+          "name": "Get Prices (top)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{PRICE_BASE_URL}}/api/v1/prices",
+              "host": ["{{PRICE_BASE_URL}}"],
+              "path": ["api", "v1", "prices"]
+            }
+          }
+        },
+        {
+          "name": "Historical (if configured)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{PRICE_BASE_URL}}/api/v1/price/historical/BTC",
+              "host": ["{{PRICE_BASE_URL}}"],
+              "path": ["api", "v1", "price", "historical", "BTC"]
+            }
+          }
+        },
+        {
+          "name": "Reload Scheduler (internal)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{PRICE_BASE_URL}}/internal/price/reload-scheduler",
+              "host": ["{{PRICE_BASE_URL}}"],
+              "path": ["internal", "price", "reload-scheduler"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "api-gateway",
+      "item": [
+        {
+          "name": "Gateway Root",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{API_GATEWAY_BASE_URL}}/",
+              "host": ["{{API_GATEWAY_BASE_URL}}"],
+              "path": [""]
             }
           }
         }
