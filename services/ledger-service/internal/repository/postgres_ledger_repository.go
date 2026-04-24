@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -161,6 +162,15 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 		cp = pgtype.Text{String: in.Counterparty, Valid: true}
 	}
 	meta := in.MetadataJSON
+	if len(meta) == 0 {
+		baseMeta, err := json.Marshal(map[string]any{
+			"transaction_type": in.Type,
+		})
+		if err != nil {
+			return err
+		}
+		meta = baseMeta
+	}
 
 	// Helper to build numeric from decimal string.
 	toNumericText := func(s string) (pgtype.Numeric, error) {

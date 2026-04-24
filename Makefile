@@ -77,6 +77,15 @@ test-user:
 test-integration:
 	cd services/user-service && USER_SERVICE_INTEGRATION_DB_URL=$${USER_SERVICE_INTEGRATION_DB_URL} $(GO) test -tags=integration ./internal/repository/...
 
+.PHONY: test-e2e
+test-e2e:
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-e2e.ps1
+else
+	@echo "test-e2e is currently implemented for PowerShell/Windows environments"
+	@exit 1
+endif
+
 # Maintenance commands
 .PHONY: tidy
 tidy:
@@ -116,6 +125,7 @@ help:
 	@echo "  test          Run all tests (use module paths; plain go test ./... at repo root fails with go.work)"
 	@echo "  test-user     Run tests specifically for user-service"
 	@echo "  test-integration  Repository integration tests (-tags=integration, needs USER_SERVICE_INTEGRATION_DB_URL)"
+	@echo "  test-e2e      Start core services and run an end-to-end pipeline -> ledger -> tax -> books check"
 	@echo "  tidy          Clean up go modules"
 	@echo "  fmt           Format all code"
 	@echo "  clean         Remove binaries and docker volumes"

@@ -3,7 +3,6 @@ package upload
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
@@ -65,9 +64,9 @@ func (s *Server) handleCSVUpload(w http.ResponseWriter, r *http.Request) {
 		pt, err := parser.ParseBinanceTrade(parser.BinanceTrade{
 			Symbol:          row.Symbol,
 			Side:            row.Side,
-			Price:           floatToString(row.Price),
-			Qty:             floatToString(row.Qty),
-			Commission:      floatToString(row.Fee),
+			Price:           row.Price,
+			Qty:             row.Qty,
+			Commission:      row.Fee,
 			CommissionAsset: row.FeeAsset,
 			OrderID:         row.OrderID,
 			TradeID:         row.TradeID,
@@ -105,9 +104,5 @@ func (s *Server) handleCSVUpload(w http.ResponseWriter, r *http.Request) {
 		"dupes":  dupes,
 		"failed": failed,
 	})
-}
-
-func floatToString(v float64) string {
-	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 

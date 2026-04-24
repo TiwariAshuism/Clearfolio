@@ -689,6 +689,7 @@ type LedgerTrade struct {
 	EntryID      string
 	UserID       string
 	Asset        string
+	TransactionType string
 	Kind         string // "BUY" or "SELL"
 	IsTaxable    bool
 	Source       string
@@ -732,6 +733,13 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 		SELECT le.reference_id AS entry_id,
 		       le.user_id,
 		       le.asset,
+		       COALESCE(le.metadata->>'transaction_type', CASE
+		           WHEN gf.has_inr = true AND le.entry_type = 'INFLOW' THEN 'BUY'
+		           WHEN gf.has_inr = true AND le.entry_type = 'OUTFLOW' THEN 'SELL'
+		           WHEN gf.has_inr = false AND gf.has_outflow = false AND le.entry_type = 'INFLOW' THEN 'DEPOSIT'
+		           WHEN gf.has_inr = false AND gf.has_inflow = false AND le.entry_type = 'OUTFLOW' THEN 'WITHDRAWAL'
+		           ELSE le.entry_type
+		       END) AS transaction_type,
 		       CASE
 		         WHEN le.entry_type = 'INFLOW' THEN 'BUY'
 		         WHEN le.entry_type = 'OUTFLOW' THEN 'SELL'
@@ -767,6 +775,7 @@ func (r *TaxRepository) ListLedgerTrades(ctx context.Context, userID string) ([]
 			&t.EntryID,
 			&t.UserID,
 			&t.Asset,
+			&t.TransactionType,
 			&t.Kind,
 			&t.IsTaxable,
 			&t.Source,
@@ -789,6 +798,7 @@ func (r *TaxRepository) DeleteUserTaxState(ctx context.Context, tx pgx.Tx, userI
 		`DELETE FROM realized_gains WHERE user_id = $1`,
 		`DELETE FROM tax_open_lots WHERE user_id = $1`,
 		`DELETE FROM tax_summary WHERE user_id = $1`,
+		`DELETE FROM tax_income_events WHERE user_id = $1`,
 		`DELETE FROM tax_insights WHERE user_id = $1`,
 		`DELETE FROM tax_unmatched_sells WHERE user_id = $1`,
 		`DELETE FROM tax_insight_state WHERE user_id = $1`,
@@ -935,6 +945,27 @@ type RealizedRow struct {
 	BuyOccurredAt  time.Time
 }
 
+type ScheduleVDARow struct {
+	Asset           string
+	SellEntryID     string
+	BuyEntryID      string
+	MatchedQtyText  string
+	ProceedsPaise   int64
+	CostPaise       int64
+	FeePaise        int64
+	ProfitPaise     int64
+	TaxPaise        int64
+	TDSPaise        int64
+	SellOccurredAt  time.Time
+	BuyOccurredAt   time.Time
+	SellSource      string
+	BuySource       string
+	SellCounterparty string
+	BuyCounterparty  string
+	SellGroupID     string
+	BuyGroupID      string
+}
+
 func (r *TaxRepository) ListRealized(ctx context.Context, userID string, limit int) ([]RealizedRow, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -1037,6 +1068,77 @@ func (r *TaxRepository) ListRealizedInRange(
 			&rr.TDSPaise,
 			&rr.SellOccurredAt,
 			&rr.BuyOccurredAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, rr)
+	}
+	return out, rows.Err()
+}
+
+func (r *TaxRepository) ListScheduleVDAInRange(
+	ctx context.Context,
+	userID string,
+	from time.Time,
+	to time.Time,
+	limit int,
+) ([]ScheduleVDARow, error) {
+	if limit <= 0 || limit > 10_000 {
+		limit = 10_000
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT rg.asset,
+		       rg.sell_entry_id,
+		       rg.buy_entry_id,
+		       rg.matched_qty::text,
+		       rg.proceeds_paise,
+		       rg.cost_paise,
+		       rg.fee_paise,
+		       rg.profit_paise,
+		       rg.tax_paise,
+		       rg.tds_paise,
+		       rg.sell_occurred_at,
+		       rg.buy_occurred_at,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_source,
+		       COALESCE((SELECT MAX(le.source) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_source,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_counterparty,
+		       COALESCE((SELECT MAX(le.counterparty) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_counterparty,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.sell_entry_id), '') AS sell_group_id,
+		       COALESCE((SELECT MAX(le.group_id) FROM ledger_entries le WHERE le.user_id = rg.user_id AND le.reference_id = rg.buy_entry_id), '') AS buy_group_id
+		FROM realized_gains rg
+		WHERE rg.user_id = $1
+		  AND rg.sell_occurred_at >= $2
+		  AND rg.sell_occurred_at < $3
+		ORDER BY rg.sell_occurred_at ASC, rg.sell_entry_id ASC, rg.buy_entry_id ASC
+		LIMIT $4
+	`, userID, from.UTC(), to.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ScheduleVDARow
+	for rows.Next() {
+		var rr ScheduleVDARow
+		if err := rows.Scan(
+			&rr.Asset,
+			&rr.SellEntryID,
+			&rr.BuyEntryID,
+			&rr.MatchedQtyText,
+			&rr.ProceedsPaise,
+			&rr.CostPaise,
+			&rr.FeePaise,
+			&rr.ProfitPaise,
+			&rr.TaxPaise,
+			&rr.TDSPaise,
+			&rr.SellOccurredAt,
+			&rr.BuyOccurredAt,
+			&rr.SellSource,
+			&rr.BuySource,
+			&rr.SellCounterparty,
+			&rr.BuyCounterparty,
+			&rr.SellGroupID,
+			&rr.BuyGroupID,
 		); err != nil {
 			return nil, err
 		}

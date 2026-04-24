@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -60,6 +61,12 @@ func Run() error {
 	gofrApp.GET("/api/v1/ledger/timeline", ledgerHandler.Timeline)
 	gofrApp.GET("/api/v1/ledger/cashflow", ledgerHandler.Cashflow)
 	gofrApp.GET("/api/v1/ledger/daily", ledgerHandler.DailySummary)
+	gofrApp.GET("/api/v1/books/summary", ledgerHandler.BooksSummary)
+	gofrApp.GET("/api/v1/books/entries", ledgerHandler.BooksEntries)
+	gofrApp.GET("/api/v1/ledger/health", func(c *gofr.Context) (interface{}, error) {
+		_ = json.NewEncoder(os.Stdout)
+		return map[string]string{"status": "ok"}, nil
+	})
 
 	gofrApp.Run()
 

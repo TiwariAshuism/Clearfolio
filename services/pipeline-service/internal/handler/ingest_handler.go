@@ -3,7 +3,6 @@ package handler
 import (
 	"log/slog"
 	"strings"
-	"strconv"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
@@ -36,7 +35,7 @@ func NewIngestHandler(repo *repository.Repository, eventPub *events.JSONEventPub
 type binanceIngestRequest struct {
 	ReferenceID string            `json:"reference_id,omitempty"`
 	UserID      string            `json:"user_id"`
-	FeeValueInINR *float64        `json:"fee_value_in_inr,omitempty"`
+	FeeValueInINR string          `json:"fee_value_in_inr,omitempty"`
 	Trade       parser.BinanceTrade `json:"trade"`
 }
 
@@ -55,7 +54,10 @@ func (h *IngestHandler) IngestBinanceTrade(ctx *gofr.Context) (interface{}, erro
 		slog.Default().Warn("pipeline parse failed", "err", err, "source", "binance", "trace", ctx.GetCorrelationID())
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"trade"}}
 	}
-	parsed.FeeValueInINR = req.FeeValueInINR
+	if strings.TrimSpace(req.FeeValueInINR) != "" {
+		v := strings.TrimSpace(req.FeeValueInINR)
+		parsed.FeeValueInINR = &v
+	}
 
 	txNorm, err := normalizer.FromParsedTrade(req.UserID, "binance", parsed, h.conv)
 	if err != nil {
@@ -113,9 +115,9 @@ func (h *IngestHandler) IngestCSV(ctx *gofr.Context) (interface{}, error) {
 		pt, err := parser.ParseBinanceTrade(parser.BinanceTrade{
 			Symbol:     row.Symbol,
 			Side:       row.Side,
-			Price:      floatToString(row.Price),
-			Qty:        floatToString(row.Qty),
-			Commission: floatToString(row.Fee),
+			Price:      row.Price,
+			Qty:        row.Qty,
+			Commission: row.Fee,
 			CommissionAsset: row.FeeAsset,
 			OrderID:   row.OrderID,
 			TradeID:   row.TradeID,
@@ -170,11 +172,6 @@ func (h *IngestHandler) IngestCSV(ctx *gofr.Context) (interface{}, error) {
 		"dupes":  dupes,
 		"failed": failed,
 	}, nil
-}
-
-func floatToString(v float64) string {
-	s := strconv.FormatFloat(v, 'f', -1, 64)
-	return s
 }
 
 func reqIDPtr(v string) *string {

@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"bytes"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"math/big"
@@ -13,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"gofr.dev/pkg/gofr"
 	gofrhttp "gofr.dev/pkg/gofr/http"
+	gofrresponse "gofr.dev/pkg/gofr/http/response"
 )
 
 type TaxHandler struct {
@@ -34,6 +37,15 @@ func (h *TaxHandler) requireUserID(ctx *gofr.Context) (string, error) {
 
 type recomputeRequest struct {
 	UserID string `json:"user_id,omitempty"`
+}
+
+func isIncomeEventType(kind string) bool {
+	switch kind {
+	case string(repository.IncomeEventAirdrop), string(repository.IncomeEventStakeReward), string(repository.IncomeEventMiningReward):
+		return true
+	default:
+		return false
+	}
 }
 
 func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
@@ -93,7 +105,7 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		var typ calculator.LedgerEntryType
 		switch t.Kind {
 		case "BUY":
-		typ = calculator.LedgerEntryBuy
+			typ = calculator.LedgerEntryBuy
 		case "SELL":
 			typ = calculator.LedgerEntrySell
 		default:
@@ -110,6 +122,21 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 			ValueINRPaise: valuePaise,
 			FeeINRPaise:   feePaise,
 			Timestamp:     t.OccurredAt.UTC(),
+		}
+
+		if isIncomeEventType(t.TransactionType) {
+			if err := h.repo.InsertIncomeEvent(ctx, dbtx, repository.IncomeEventInsert{
+				UserID:      userID,
+				EventType:   repository.IncomeEventType(t.TransactionType),
+				Asset:       t.Asset,
+				QtyText:     t.QtyText,
+				FMVPaise:    valuePaise,
+				OccurredAt:  t.OccurredAt.UTC(),
+				ReferenceID: t.EntryID,
+				Source:      optionalStringPtr(t.Source),
+			}); err != nil {
+				return nil, err
+			}
 		}
 
 		matches, um, err := engine.ApplyEntry(entry)
@@ -205,6 +232,13 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 		"realized_rows":  realized,
 		"unmatched_sells": unmatched,
 	}, nil
+}
+
+func optionalStringPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func (h *TaxHandler) YearlySummary(ctx *gofr.Context) (interface{}, error) {
@@ -363,11 +397,12 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 	from := time.Date(fy, time.April, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(fy+1, time.April, 1, 0, 0, 0, 0, time.UTC)
 
-	rows, err := h.repo.ListRealizedInRange(ctx, userID, from, to, 10_000)
+	rows, err := h.repo.ListScheduleVDAInRange(ctx, userID, from, to, 10_000)
 	if err != nil {
 		return nil, err
 	}
 
+	format := ctx.Param("format")
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, map[string]any{
@@ -381,7 +416,17 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 			"tds_inr_paise":       r.TDSPaise,
 			"sell_tx_id":          r.SellEntryID,
 			"buy_tx_id":           r.BuyEntryID,
+			"sell_source":         r.SellSource,
+			"buy_source":          r.BuySource,
+			"sell_counterparty":   r.SellCounterparty,
+			"buy_counterparty":    r.BuyCounterparty,
+			"sell_group_id":       r.SellGroupID,
+			"buy_group_id":        r.BuyGroupID,
 		})
+	}
+
+	if format == "csv" {
+		return buildScheduleVDAFile(rows)
 	}
 
 	return map[string]any{
@@ -390,6 +435,66 @@ func (h *TaxHandler) ScheduleVDA(ctx *gofr.Context) (interface{}, error) {
 		"to":       to.Add(-time.Nanosecond).Format("2006-01-02"),
 		"currency": "INR_PAISE",
 		"items":    items,
+	}, nil
+}
+
+func buildScheduleVDAFile(rows []repository.ScheduleVDARow) (interface{}, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	if err := w.Write([]string{
+		"date_of_acquisition",
+		"date_of_transfer",
+		"asset",
+		"qty",
+		"proceeds_inr_paise",
+		"cost_inr_paise",
+		"fee_inr_paise",
+		"gain_inr_paise",
+		"tax_inr_paise",
+		"tds_inr_paise",
+		"sell_tx_id",
+		"buy_tx_id",
+		"sell_source",
+		"buy_source",
+		"sell_counterparty",
+		"buy_counterparty",
+		"sell_group_id",
+		"buy_group_id",
+	}); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if err := w.Write([]string{
+			r.BuyOccurredAt.UTC().Format("2006-01-02"),
+			r.SellOccurredAt.UTC().Format("2006-01-02"),
+			r.Asset,
+			r.MatchedQtyText,
+			fmt.Sprintf("%d", r.ProceedsPaise),
+			fmt.Sprintf("%d", r.CostPaise),
+			fmt.Sprintf("%d", r.FeePaise),
+			fmt.Sprintf("%d", r.ProfitPaise),
+			fmt.Sprintf("%d", r.TaxPaise),
+			fmt.Sprintf("%d", r.TDSPaise),
+			r.SellEntryID,
+			r.BuyEntryID,
+			r.SellSource,
+			r.BuySource,
+			r.SellCounterparty,
+			r.BuyCounterparty,
+			r.SellGroupID,
+			r.BuyGroupID,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+
+	return gofrresponse.File{
+		Content:     buf.Bytes(),
+		ContentType: "text/csv",
 	}, nil
 }
 
