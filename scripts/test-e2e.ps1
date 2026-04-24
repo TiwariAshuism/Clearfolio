@@ -410,13 +410,13 @@ Wait-LedgerReference -ReferenceId $rewardReferenceId
 Wait-LedgerReference -ReferenceId $transferReferenceId
 
 Write-Step "Checking downstream idempotency in ledger timeline"
-Assert-LedgerReferenceCount -ReferenceId $buyReferenceId -ExpectedCount 1
-Assert-LedgerReferenceCount -ReferenceId $sellReferenceId -ExpectedCount 1
-Assert-LedgerReferenceCount -ReferenceId $spendReferenceId -ExpectedCount 1
-Assert-LedgerReferenceCount -ReferenceId "${swapReferenceId}:sell" -ExpectedCount 1
-Assert-LedgerReferenceCount -ReferenceId "${swapReferenceId}:buy" -ExpectedCount 1
-Assert-LedgerReferenceCount -ReferenceId $rewardReferenceId -ExpectedCount 1
-Assert-LedgerReferenceCount -ReferenceId $transferReferenceId -ExpectedCount 1
+Assert-LedgerReferenceCount -ReferenceId $buyReferenceId -ExpectedCount 3      # INR leg + asset leg + fee leg
+Assert-LedgerReferenceCount -ReferenceId $sellReferenceId -ExpectedCount 3     # INR leg + asset leg + fee leg
+Assert-LedgerReferenceCount -ReferenceId $spendReferenceId -ExpectedCount 2    # INR leg + asset leg
+Assert-LedgerReferenceCount -ReferenceId "${swapReferenceId}:sell" -ExpectedCount 2 # INR leg + asset leg
+Assert-LedgerReferenceCount -ReferenceId "${swapReferenceId}:buy" -ExpectedCount 2  # INR leg + asset leg
+Assert-LedgerReferenceCount -ReferenceId $rewardReferenceId -ExpectedCount 1   # asset inflow only
+Assert-LedgerReferenceCount -ReferenceId $transferReferenceId -ExpectedCount 2 # outflow + inflow
 
 Write-Step "Running deterministic tax recompute"
 Recompute-Tax
