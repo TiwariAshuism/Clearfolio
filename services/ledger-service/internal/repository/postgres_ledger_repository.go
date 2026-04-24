@@ -125,7 +125,10 @@ func (r *LedgerRepository) IngestTransaction(ctx context.Context, db pgx.Tx, in 
 		return ErrInvalidTransaction
 	}
 	if (in.Type == "BUY" || in.Type == "SELL") && strings.TrimSpace(in.PriceText) == "" {
-		return ErrInvalidTransaction
+		// SWAP legs are normalized into BUY/SELL without a meaningful price.
+		if strings.ToUpper(strings.TrimSpace(in.Category)) != "SWAP" {
+			return ErrInvalidTransaction
+		}
 	}
 
 	q := r.q.WithTx(db)
