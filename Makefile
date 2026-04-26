@@ -38,6 +38,16 @@ else
 	bash scripts/migrate.sh
 endif
 
+.PHONY: generate-data
+generate-data:
+	python3 scripts/generate_test_data.py
+	cp test_trades_1000.json services/ledger-service/testdata/
+
+.PHONY: seed-db
+seed-db:
+	@echo "Seeding database with generated test data..."
+	$(DOCKER_COMPOSE) exec -T postgres psql -U $${DB_USER:-user} -d $${DB_NAME:-crypto_db} -f - < seed_data.sql
+
 .PHONY: codegen
 codegen:
 	bash scripts/codegen.sh
@@ -67,7 +77,16 @@ build-local:
 # Test commands
 .PHONY: test
 test:
-	$(GO) test ./api-gateway/... ./services/user-service/... ./shared/...
+	$(GO) test ./api-gateway/... \
+		./services/user-service/... \
+		./services/ledger-service/... \
+		./services/tax-service/... \
+		./services/portfolio-service/... \
+		./services/pipeline-service/... \
+		./services/insights-service/... \
+		./services/notification-service/... \
+		./services/price-service/... \
+		./shared/...
 
 .PHONY: test-user
 test-user:
@@ -79,12 +98,7 @@ test-integration:
 
 .PHONY: test-e2e
 test-e2e:
-ifeq ($(OS),Windows_NT)
-	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-e2e.ps1
-else
-	@echo "test-e2e is currently implemented for PowerShell/Windows environments"
-	@exit 1
-endif
+	cd tests/e2e && $(GO) test -v user_lifecycle_test.go
 
 # Maintenance commands
 .PHONY: tidy
@@ -116,6 +130,8 @@ help:
 	@echo "  logs          Follow infrastructure logs"
 	@echo "  infra-setup   Create .env and start postgres/redis/redpanda"
 	@echo "  migrate       Apply SQL migrations inside postgres"
+	@echo "  generate-data Run the Python script to generate 1000 user trade dataset"
+	@echo "  seed-db       Populate the database with the generated test data"
 	@echo "  codegen       Run go generate across project modules"
 	@echo "  codegen-user  Run mocks + OpenAPI + protobuf generation for user-service"
 	@echo "  codegen-openapi  Regenerate api/dto/types_gen.go from user-service.yaml"
