@@ -1,38 +1,90 @@
 "use client";
 
-import JsonPanel from "@/components/ops/JsonPanel";
+import { DataTable } from "@/components/shared/DataTable";
+import Badge from "@/components/ui/badge/Badge";
 import { apiJson } from "@/lib/api/client";
 import React, { useEffect, useState } from "react";
 
+interface Insight {
+  id: string;
+  type: string;
+  title: string;
+  content: string;
+  is_read: boolean;
+  created_at: string;
+}
+
 export default function OpsInsightsPage() {
-  const [data, setData] = useState<unknown>(null);
+  const [data, setData] = useState<Insight[] | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const res = await apiJson<Insight[]>("/api/v1/insights");
+      setData(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await apiJson<unknown>("/api/v1/insights");
-        if (!cancelled) setData(res);
-      } catch (e) {
-        if (!cancelled)
-          setError(e instanceof Error ? e.message : "Request failed");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    fetchData();
   }, []);
+
+  const handleMarkRead = async (id: string) => {
+    try {
+      await apiJson(`/api/v1/insights/${id}/read`, { method: "POST" });
+      fetchData();
+    } catch (e) {
+      console.error("Failed to mark insight as read", e);
+    }
+  };
+
+  const columns = [
+    { header: "Type", render: (i: Insight) => i.type },
+    { header: "Title", render: (i: Insight) => i.title },
+    {
+      header: "Status",
+      render: (i: Insight) => (
+        <Badge color={i.is_read ? "light" : "warning"}>
+          {i.is_read ? "Read" : "Unread"}
+        </Badge>
+      ),
+    },
+    {
+      header: "Created",
+      render: (i: Insight) => new Date(i.created_at).toLocaleString(),
+    },
+    {
+      header: "Actions",
+      render: (i: Insight) =>
+        !i.is_read && (
+          <button
+            onClick={() => handleMarkRead(i.id)}
+            className="text-xs text-brand-500 hover:underline"
+          >
+            Mark Read
+          </button>
+        ),
+    },
+  ];
 
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
-        Insights
+        Portfolio Insights
       </h1>
-      {error ? (
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      ) : null}
-      <JsonPanel title="GET /api/v1/insights" value={data ?? "(loading)"} />
+      <DataTable
+        data={data}
+        columns={columns}
+        loading={loading}
+        error={error}
+        emptyMessage="No insights found"
+      />
     </div>
   );
 }
