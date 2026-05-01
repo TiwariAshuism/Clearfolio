@@ -1,7 +1,8 @@
 "use client";
 import Button from "@/components/ui/button/Button";
 import { useAuthStore } from "@/store/auth";
-import { apiBaseURL } from "@/lib/api/env";
+import { apiFailureMessage } from "@/lib/api/formatApiError";
+import { resolveGatewayRequestUrl } from "@/lib/api/env";
 import { ChevronLeftIcon, EyeCloseIcon, EyeIcon } from "@/icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,10 +41,13 @@ export default function SignInForm() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${apiBaseURL()}/api/v1/auth/login`, {
+      const res = await fetch(resolveGatewayRequestUrl("/api/v1/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password: password.trim(),
+        }),
       });
       const text = await res.text();
       let body: any = {};
@@ -55,11 +59,9 @@ export default function SignInForm() {
         }
       }
       if (!res.ok) {
-        const msg =
-          (body as any)?.error ??
-          (body as any)?.message ??
-          `Login failed (${res.status})`;
-        throw new Error(extractErrorMessage(msg));
+        throw new Error(
+          apiFailureMessage(body as Record<string, unknown>, res.status, "Login failed")
+        );
       }
 
       // gofr responses may wrap payload as `{ data: {...}, error: ... }`.
@@ -156,7 +158,16 @@ export default function SignInForm() {
               {loading ? "Signing in…" : "Sign in"}
             </Button>
           </form>
-          <div className="mt-5">
+          <div className="mt-5 space-y-2">
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              <Link
+                href="/reset-password"
+                className="text-brand-600 hover:underline dark:text-brand-400"
+              >
+                Forgot password?
+              </Link>{" "}
+              — use a reset token from Ops → Users (admin action).
+            </p>
             <p className="text-sm text-gray-600 dark:text-gray-400">
               Need an account?{" "}
               <Link

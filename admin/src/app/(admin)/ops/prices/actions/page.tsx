@@ -1,6 +1,7 @@
 "use client";
 
 import { apiJson } from "@/lib/api/client";
+import type { PriceReloadPayload } from "@/lib/api/priceTypes";
 import React, { useState } from "react";
 
 export default function PriceActionsPage() {
@@ -11,10 +12,27 @@ export default function PriceActionsPage() {
     try {
       setLoading(true);
       setResult(null);
-      const res = await apiJson<{ message: string }>("/internal/price/reload-scheduler", {
-        method: "POST",
-      });
-      setResult(res.message);
+      const res = await apiJson<PriceReloadPayload>(
+        "/internal/price/reload-scheduler",
+        {
+          method: "POST",
+        }
+      );
+      setResult(
+        [
+          `status: ${res.status}`,
+          res.top_assets ? `top_assets: ${res.top_assets}` : null,
+          res.top_refresh_interval
+            ? `top_refresh: ${res.top_refresh_interval}`
+            : null,
+          res.other_assets ? `other_assets: ${res.other_assets}` : null,
+          res.other_refresh_interval
+            ? `other_refresh: ${res.other_refresh_interval}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      );
     } catch (e) {
       setResult(e instanceof Error ? e.message : "Request failed");
     } finally {
@@ -39,7 +57,7 @@ export default function PriceActionsPage() {
           </button>
         </div>
         {result && (
-          <div className="mt-4 rounded-lg bg-gray-100 p-3 text-sm dark:bg-gray-800">
+          <div className="mt-4 whitespace-pre-wrap rounded-lg bg-gray-100 p-3 text-sm dark:bg-gray-800">
             {result}
           </div>
         )}

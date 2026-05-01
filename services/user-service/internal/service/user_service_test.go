@@ -153,6 +153,12 @@ func (m *mockUserRepo) ConsumePasswordResetToken(ctx context.Context, tokenHash 
 	return nil, repository.ErrUserNotFound
 }
 
+func (m *mockUserRepo) AdminUpdatePasswordHash(ctx context.Context, id uint64, passwordHash string) error {
+	_ = id
+	_ = passwordHash
+	return nil
+}
+
 func TestUserService_Register(t *testing.T) {
 	repo := &mockUserRepo{users: make(map[string]*model.User)}
 	jwtManager := utils.NewJWTManager("secret", "issuer", 1*time.Hour, "")

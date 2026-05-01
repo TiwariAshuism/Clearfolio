@@ -66,10 +66,12 @@ func Run() error {
 	gofrApp.PATCH("/api/v1/user/profile", authHandler.UpdateProfile)
 
 	gofrApp.GET("/api/v1/admin/users", adminHandler.ListUsers)
+	gofrApp.GET("/api/v1/admin/users/by-email", adminHandler.GetUserByEmail)
 	gofrApp.GET("/api/v1/admin/users/{id}", adminHandler.GetUser)
 	gofrApp.PATCH("/api/v1/admin/users/{id}/suspension", adminHandler.SetSuspended)
 	gofrApp.POST("/api/v1/admin/users/{id}/invite", adminHandler.CreateInvite)
 	gofrApp.POST("/api/v1/admin/users/{id}/password-reset", adminHandler.CreatePasswordReset)
+	gofrApp.PATCH("/api/v1/admin/users/{id}/password", adminHandler.SetPassword)
 
 	gofrApp.Run()
 

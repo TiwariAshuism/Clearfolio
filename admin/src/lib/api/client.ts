@@ -1,4 +1,21 @@
-import { apiBaseURL } from "./env";
+import { sanitizeActAsUserValue } from "./actAs";
+import { resolveGatewayRequestUrl } from "./env";
+import { stringifyApiErrorPayload } from "./formatApiError";
+import { useAuthStore } from "@/store/auth";
+
+/** GoFr success bodies are `{ data: T }`; gin/native handlers may return T at top level. */
+function unwrapGoFrData<T>(parsed: unknown): T {
+  if (parsed === null || typeof parsed !== "object") {
+    return parsed as T;
+  }
+  if (Array.isArray(parsed)) {
+    return parsed as T;
+  }
+  if ("data" in parsed) {
+    return (parsed as { data: T }).data;
+  }
+  return parsed as T;
+}
 
 const TOKEN_KEY = "crypto_admin_access_token";
 const ROLE_KEY = "crypto_admin_role";
@@ -28,7 +45,8 @@ function readZustandAuthState(): ZustandAuthState | null {
     return {
       token: typeof token === "string" || token === null ? token : null,
       role: typeof role === "string" || role === null ? role : null,
-      actAsUser: typeof actAsUser === "string" ? actAsUser : "",
+      actAsUser:
+        typeof actAsUser === "string" ? sanitizeActAsUserValue(actAsUser) : "",
     };
   } catch {
     return null;
@@ -52,8 +70,19 @@ export function readStoredRole(): string | null {
 export function readStoredActAs(): string {
   if (typeof sessionStorage === "undefined") return "";
   const legacy = sessionStorage.getItem(ACT_AS_KEY);
-  if (legacy !== null) return legacy;
-  return readZustandAuthState()?.actAsUser ?? "";
+  if (legacy !== null) return sanitizeActAsUserValue(legacy);
+  return sanitizeActAsUserValue(readZustandAuthState()?.actAsUser ?? "");
+}
+
+/** Prefer live Zustand act-as (instant after Apply); fallback when store not ready. */
+function readEffectiveActAs(explicit?: string): string {
+  if (explicit !== undefined) {
+    return sanitizeActAsUserValue(explicit);
+  }
+  if (typeof window !== "undefined") {
+    return sanitizeActAsUserValue(useAuthStore.getState().actAsUser ?? "");
+  }
+  return readStoredActAs();
 }
 
 export function persistAuth(token: string, role?: string | null) {
@@ -62,7 +91,7 @@ export function persistAuth(token: string, role?: string | null) {
 }
 
 export function persistActAs(userId: string) {
-  sessionStorage.setItem(ACT_AS_KEY, userId.trim());
+  sessionStorage.setItem(ACT_AS_KEY, sanitizeActAsUserValue(userId));
 }
 
 export function clearAuth() {
@@ -76,11 +105,10 @@ export async function apiFetch(
   path: string,
   init: RequestInit & { accessToken?: string | null; actAsUser?: string } = {}
 ): Promise<Response> {
-  const base = apiBaseURL();
-  const url = path.startsWith("http") ? path : `${base}${path}`;
+  const url = resolveGatewayRequestUrl(path);
   const headers = new Headers(init.headers);
   const token = init.accessToken ?? readStoredToken();
-  const actAs = (init.actAsUser ?? readStoredActAs()).trim();
+  const actAs = readEffectiveActAs(init.actAsUser);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (actAs) headers.set("X-Act-As-User", actAs);
   if (
@@ -120,13 +148,14 @@ export async function apiJson<T>(
     if (res.status === 403) {
       throw new Error("Forbidden (403) — admin role may be required");
     }
-    const msg =
-      typeof data === "object" && data !== null && "error" in data
-        ? typeof (data as { error?: unknown }).error === "object"
-          ? JSON.stringify((data as { error?: unknown }).error)
-          : String((data as { error?: unknown }).error)
-        : `HTTP ${res.status}`;
-    throw new Error(msg);
+    let msg = "";
+    if (typeof data === "object" && data !== null) {
+      const d = data as Record<string, unknown>;
+      msg =
+        stringifyApiErrorPayload(d.error) ||
+        stringifyApiErrorPayload(d.message);
+    }
+    throw new Error(msg || `HTTP ${res.status}`);
   }
-  return data as T;
+  return unwrapGoFrData<T>(data);
 }

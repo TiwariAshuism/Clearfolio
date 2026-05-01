@@ -1,6 +1,7 @@
 "use client";
 import Button from "@/components/ui/button/Button";
-import { apiBaseURL } from "@/lib/api/env";
+import { apiFailureMessage } from "@/lib/api/formatApiError";
+import { resolveGatewayRequestUrl } from "@/lib/api/env";
 import { ChevronLeftIcon, EyeCloseIcon, EyeIcon } from "@/icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -41,13 +42,13 @@ export default function SignUpForm() {
     setSuccess(null);
     setLoading(true);
     try {
-      const res = await fetch(`${apiBaseURL()}/api/v1/auth/register`, {
+      const res = await fetch(resolveGatewayRequestUrl("/api/v1/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email,
-          password,
-          display_name: displayName || undefined,
+          email: email.trim(),
+          password: password.trim(),
+          display_name: displayName.trim() || undefined,
         }),
       });
 
@@ -62,8 +63,9 @@ export default function SignUpForm() {
       }
 
       if (!res.ok) {
-        const msg = body.error ?? `Register failed (${res.status})`;
-        throw new Error(extractErrorMessage(msg));
+        throw new Error(
+          apiFailureMessage(body as Record<string, unknown>, res.status, "Register failed")
+        );
       }
 
       setSuccess(body.message ?? "Registered. You can sign in now.");

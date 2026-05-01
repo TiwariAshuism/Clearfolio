@@ -83,6 +83,17 @@ func (mw loggingMiddleware) AdminGetUser(ctx context.Context, id uint64) (u *mod
 	return mw.next.AdminGetUser(ctx, id)
 }
 
+func (mw loggingMiddleware) AdminGetUserByEmail(ctx context.Context, email string) (u *model.UserSummary, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminGetUserByEmail",
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminGetUserByEmail(ctx, email)
+}
+
 func (mw loggingMiddleware) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) (err error) {
 	defer func(begin time.Time) {
 		_ = mw.logger.Log(
@@ -118,6 +129,18 @@ func (mw loggingMiddleware) AdminCreatePasswordReset(ctx context.Context, id uin
 		)
 	}(time.Now())
 	return mw.next.AdminCreatePasswordReset(ctx, id)
+}
+
+func (mw loggingMiddleware) AdminSetPassword(ctx context.Context, id uint64, password string) (err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminSetPassword",
+			"user_id", id,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminSetPassword(ctx, id, password)
 }
 
 func (mw loggingMiddleware) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (resp *dto.AuthResponse, err error) {

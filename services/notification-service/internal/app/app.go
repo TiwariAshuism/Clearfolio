@@ -65,6 +65,7 @@ func Run() error {
 		return map[string]string{"status": "ok"}, nil
 	})
 
+	app.GET("/api/v1/notifications", h.ListNotifications)
 	app.POST("/api/v1/notifications/{id}/open", h.TrackOpen)
 	app.POST("/api/v1/notifications/{id}/click", h.TrackClick)
 	if len(cfg.KafkaBrokers) > 0 {

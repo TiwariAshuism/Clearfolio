@@ -20,4 +20,5 @@ type UserRepository interface {
 	ConsumeInviteToken(ctx context.Context, tokenHash string, passwordHash string, displayName string) (*model.User, error)
 	SetPasswordResetToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error
 	ConsumePasswordResetToken(ctx context.Context, tokenHash string, passwordHash string) (*model.User, error)
+	AdminUpdatePasswordHash(ctx context.Context, id uint64, passwordHash string) error
 }

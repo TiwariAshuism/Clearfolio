@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -133,23 +134,34 @@ func (s *Service) sendNotification(ctx context.Context, n *model.Notification) {
 	_ = dbtx.Commit(ctx)
 }
 
-func (s *Service) TrackOpen(ctx context.Context, notificationID string) error {
+func (s *Service) ListNotificationsForUser(
+	ctx context.Context,
+	jwtUserID uint64,
+	limit int,
+) ([]model.Notification, error) {
+	userID := fmt.Sprintf("%d", jwtUserID)
+	return s.repo.ListNotificationsForUser(ctx, userID, limit)
+}
+
+func (s *Service) TrackOpen(ctx context.Context, jwtUserID uint64, notificationID string) error {
 	uid, err := uuid.Parse(notificationID)
 	if err != nil {
 		return err
 	}
-	if err := s.repo.UpdateNotificationStatus(ctx, uid, model.StatusOpened); err != nil {
+	userID := fmt.Sprintf("%d", jwtUserID)
+	if err := s.repo.UpdateNotificationStatusForUser(ctx, userID, uid, model.StatusOpened); err != nil {
 		return err
 	}
 	return s.enqueueInteraction(ctx, "notification.opened", uid)
 }
 
-func (s *Service) TrackClick(ctx context.Context, notificationID string) error {
+func (s *Service) TrackClick(ctx context.Context, jwtUserID uint64, notificationID string) error {
 	uid, err := uuid.Parse(notificationID)
 	if err != nil {
 		return err
 	}
-	if err := s.repo.UpdateNotificationStatus(ctx, uid, model.StatusClicked); err != nil {
+	userID := fmt.Sprintf("%d", jwtUserID)
+	if err := s.repo.UpdateNotificationStatusForUser(ctx, userID, uid, model.StatusClicked); err != nil {
 		return err
 	}
 	return s.enqueueInteraction(ctx, "notification.clicked", uid)

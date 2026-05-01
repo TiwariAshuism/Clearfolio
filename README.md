@@ -26,6 +26,10 @@ export USER_SERVICE_INTEGRATION_DB_URL='postgres://user:password@localhost:5432/
 make test-integration
 ```
 
+## Customer web (Next.js)
+
+The **`web/`** app is the end-user UI (portfolio, tax, inbox, connections). Run it on **port 3001** (`npm run dev` inside `web/`). Configure `NEXT_PUBLIC_API_BASE_URL` like the admin app. See `web/README.md`.
+
 ## Docker builds
 
 Compose and Dockerfiles expect the **repository root** as build context (see `docker-compose.yaml`). From the repo root:

@@ -42,6 +42,51 @@ func (m *MockUserService) EXPECT() *MockUserServiceMockRecorder {
 	return m.recorder
 }
 
+// AcceptInvite mocks base method.
+func (m *MockUserService) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AcceptInvite", ctx, req)
+	ret0, _ := ret[0].(*dto.AuthResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AcceptInvite indicates an expected call of AcceptInvite.
+func (mr *MockUserServiceMockRecorder) AcceptInvite(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AcceptInvite", reflect.TypeOf((*MockUserService)(nil).AcceptInvite), ctx, req)
+}
+
+// AdminCreateInvite mocks base method.
+func (m *MockUserService) AdminCreateInvite(ctx context.Context, id uint64) (*dto.AdminInviteResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminCreateInvite", ctx, id)
+	ret0, _ := ret[0].(*dto.AdminInviteResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdminCreateInvite indicates an expected call of AdminCreateInvite.
+func (mr *MockUserServiceMockRecorder) AdminCreateInvite(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminCreateInvite", reflect.TypeOf((*MockUserService)(nil).AdminCreateInvite), ctx, id)
+}
+
+// AdminCreatePasswordReset mocks base method.
+func (m *MockUserService) AdminCreatePasswordReset(ctx context.Context, id uint64) (*dto.AdminPasswordResetResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminCreatePasswordReset", ctx, id)
+	ret0, _ := ret[0].(*dto.AdminPasswordResetResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdminCreatePasswordReset indicates an expected call of AdminCreatePasswordReset.
+func (mr *MockUserServiceMockRecorder) AdminCreatePasswordReset(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminCreatePasswordReset", reflect.TypeOf((*MockUserService)(nil).AdminCreatePasswordReset), ctx, id)
+}
+
 // AdminGetUser mocks base method.
 func (m *MockUserService) AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error) {
 	m.ctrl.T.Helper()
@@ -55,6 +100,21 @@ func (m *MockUserService) AdminGetUser(ctx context.Context, id uint64) (*model.U
 func (mr *MockUserServiceMockRecorder) AdminGetUser(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminGetUser", reflect.TypeOf((*MockUserService)(nil).AdminGetUser), ctx, id)
+}
+
+// AdminGetUserByEmail mocks base method.
+func (m *MockUserService) AdminGetUserByEmail(ctx context.Context, email string) (*model.UserSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminGetUserByEmail", ctx, email)
+	ret0, _ := ret[0].(*model.UserSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdminGetUserByEmail indicates an expected call of AdminGetUserByEmail.
+func (mr *MockUserServiceMockRecorder) AdminGetUserByEmail(ctx, email any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminGetUserByEmail", reflect.TypeOf((*MockUserService)(nil).AdminGetUserByEmail), ctx, email)
 }
 
 // AdminListUsers mocks base method.
@@ -71,6 +131,34 @@ func (m *MockUserService) AdminListUsers(ctx context.Context, limit, offset int3
 func (mr *MockUserServiceMockRecorder) AdminListUsers(ctx, limit, offset any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminListUsers", reflect.TypeOf((*MockUserService)(nil).AdminListUsers), ctx, limit, offset)
+}
+
+// AdminSetPassword mocks base method.
+func (m *MockUserService) AdminSetPassword(ctx context.Context, id uint64, password string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminSetPassword", ctx, id, password)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AdminSetPassword indicates an expected call of AdminSetPassword.
+func (mr *MockUserServiceMockRecorder) AdminSetPassword(ctx, id, password any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminSetPassword", reflect.TypeOf((*MockUserService)(nil).AdminSetPassword), ctx, id, password)
+}
+
+// AdminSetSuspended mocks base method.
+func (m *MockUserService) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminSetSuspended", ctx, id, suspended, reason)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AdminSetSuspended indicates an expected call of AdminSetSuspended.
+func (mr *MockUserServiceMockRecorder) AdminSetSuspended(ctx, id, suspended, reason any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminSetSuspended", reflect.TypeOf((*MockUserService)(nil).AdminSetSuspended), ctx, id, suspended, reason)
 }
 
 // Login mocks base method.
@@ -100,6 +188,21 @@ func (m *MockUserService) Register(ctx context.Context, req dto.RegisterRequest)
 func (mr *MockUserServiceMockRecorder) Register(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Register", reflect.TypeOf((*MockUserService)(nil).Register), ctx, req)
+}
+
+// ResetPassword mocks base method.
+func (m *MockUserService) ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (*dto.AuthResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResetPassword", ctx, req)
+	ret0, _ := ret[0].(*dto.AuthResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResetPassword indicates an expected call of ResetPassword.
+func (mr *MockUserServiceMockRecorder) ResetPassword(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetPassword", reflect.TypeOf((*MockUserService)(nil).ResetPassword), ctx, req)
 }
 
 // UpdateProfile mocks base method.

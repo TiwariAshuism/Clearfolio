@@ -67,6 +67,18 @@ func (m *mockUserService) AdminGetUser(ctx context.Context, id uint64) (*model.U
 	return u, args.Error(1)
 }
 
+func (m *mockUserService) AdminGetUserByEmail(ctx context.Context, email string) (*model.UserSummary, error) {
+	args := m.Called(ctx, email)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	u, ok := args.Get(0).(*model.UserSummary)
+	if !ok {
+		return nil, args.Error(1)
+	}
+	return u, args.Error(1)
+}
+
 func (m *mockUserService) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error {
 	args := m.Called(ctx, id, suspended, reason)
 	return args.Error(0)
@@ -86,6 +98,11 @@ func (m *mockUserService) AdminCreatePasswordReset(ctx context.Context, id uint6
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*dto.AdminPasswordResetResponse), args.Error(1)
+}
+
+func (m *mockUserService) AdminSetPassword(ctx context.Context, id uint64, password string) error {
+	args := m.Called(ctx, id, password)
+	return args.Error(0)
 }
 
 func (m *mockUserService) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error) {

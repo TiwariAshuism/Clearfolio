@@ -42,6 +42,9 @@ export default function OpsUserDetailsPage({
   const [inviteToken, setInviteToken] = useState<InviteResponse | null>(null);
   const [resetToken, setResetToken] = useState<ResetResponse | null>(null);
 
+  const [directPw, setDirectPw] = useState("");
+  const [directPwConfirm, setDirectPwConfirm] = useState("");
+
   const refresh = async () => {
     try {
       setLoading(true);
@@ -119,6 +122,41 @@ export default function OpsUserDetailsPage({
       );
       setResetToken(res);
       setActionResult("Password reset token created");
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const setUserPasswordDirect = async () => {
+    const p = directPw.trim();
+    const c = directPwConfirm.trim();
+    if (p.length < 4) {
+      setActionError("Password must be at least 4 characters.");
+      return;
+    }
+    if (p !== c) {
+      setActionError("Password confirmation does not match.");
+      return;
+    }
+    try {
+      setActionLoading(true);
+      setActionError(null);
+      setActionResult(null);
+      setInviteToken(null);
+      setResetToken(null);
+
+      const res = await apiJson<ActionResponse>(
+        `/api/v1/admin/users/${userID}/password`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ password: p }),
+        }
+      );
+      setActionResult(res.message ?? "Password updated for this user");
+      setDirectPw("");
+      setDirectPwConfirm("");
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Action failed");
     } finally {
@@ -255,6 +293,57 @@ export default function OpsUserDetailsPage({
             </Button>
           </div>
 
+          <div className="rounded-lg border border-dashed border-gray-300 p-4 dark:border-gray-600">
+            <h3 className="mb-1 text-sm font-medium text-gray-900 dark:text-white">
+              Set password for this user
+            </h3>
+            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+              Updates their login password immediately (they sign in with this
+              password). Clears any pending password-reset token.
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs text-gray-600 dark:text-gray-400">
+                  New password
+                </label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={directPw}
+                  onChange={(e) => setDirectPw(e.target.value)}
+                  minLength={4}
+                  className="w-full rounded-lg border border-gray-200 p-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-gray-600 dark:text-gray-400">
+                  Confirm
+                </label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={directPwConfirm}
+                  onChange={(e) => setDirectPwConfirm(e.target.value)}
+                  minLength={4}
+                  className="w-full rounded-lg border border-gray-200 p-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+                />
+              </div>
+            </div>
+            <Button
+              type="button"
+              className="mt-3"
+              variant="outline"
+              disabled={
+                actionLoading ||
+                directPw.trim().length < 4 ||
+                directPw.trim() !== directPwConfirm.trim()
+              }
+              onClick={setUserPasswordDirect}
+            >
+              Save new password
+            </Button>
+          </div>
+
           {actionError ? (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600 dark:border-red-900/30 dark:bg-red-900/20 dark:text-red-400">
               {actionError}
@@ -290,6 +379,14 @@ export default function OpsUserDetailsPage({
               </p>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 Expires: {new Date(resetToken.expires_at).toLocaleString()}
+              </p>
+              <p className="mt-2">
+                <Link
+                  href={`/reset-password?token=${encodeURIComponent(resetToken.reset_token)}`}
+                  className="text-sm text-brand-600 hover:underline dark:text-brand-400"
+                >
+                  Open reset password form (prefilled token)
+                </Link>
               </p>
             </div>
           ) : null}

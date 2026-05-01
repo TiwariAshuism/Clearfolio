@@ -280,6 +280,23 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, displayName string, upd
 	return err
 }
 
+const adminUpdatePasswordHash = `-- name: AdminUpdatePasswordHash :one
+UPDATE users
+SET password_hash = $1,
+    password_reset_token_hash = NULL,
+    password_reset_expires_at = NULL,
+    updated_at = $2
+WHERE id = $3
+RETURNING id
+`
+
+func (q *Queries) AdminUpdatePasswordHash(ctx context.Context, passwordHash string, updatedAt time.Time, id uint64) (uint64, error) {
+	row := q.db.QueryRow(ctx, adminUpdatePasswordHash, passwordHash, updatedAt, id)
+	var out uint64
+	err := row.Scan(&out)
+	return out, err
+}
+
 func ErrNoRows(err error) bool {
 	return errors.Is(err, pgx.ErrNoRows)
 }

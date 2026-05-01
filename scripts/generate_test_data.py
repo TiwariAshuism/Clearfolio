@@ -1,8 +1,47 @@
-import json
-import random
-import uuid
 import hashlib
+import json
+import os
+import random
+import subprocess
+import uuid
 from datetime import datetime, timedelta
+
+
+def _seed_dev_password() -> str:
+    """Plain dev password for seeded users (override with SEED_DEV_PASSWORD)."""
+    return os.environ.get("SEED_DEV_PASSWORD", "DevSeed123!")
+
+
+def _bcrypt_hash_via_go(password: str) -> str:
+    """Hash password using services/user-service/cmd/genhash (needs Go)."""
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    user_svc = os.path.join(repo_root, "services", "user-service")
+    env = os.environ.copy()
+    env["SEED_DEV_PASSWORD"] = password
+    try:
+        proc = subprocess.run(
+            ["go", "run", "./cmd/genhash"],
+            cwd=user_svc,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=120,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "Go is required to bcrypt the seed password "
+            "(run from repo root with Go on PATH)."
+        ) from exc
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"go run ./cmd/genhash failed: {err}")
+    line = proc.stdout.strip().splitlines()
+    digest = line[-1].strip() if line else ""
+    if not digest.startswith("$2"):
+        raise RuntimeError(f"unexpected genhash output: {proc.stdout!r}")
+    return digest
+
 
 def generate_data():
     assets = ["BTC", "ETH", "AAPL", "TSLA", "GOLD", "INR_INDEX"]
@@ -26,17 +65,23 @@ def generate_data():
 
     trade_type_iter = iter(trade_types)
 
+    dev_pw = _seed_dev_password()
+    password_hash = _bcrypt_hash_via_go(dev_pw)
+
     # SQL generation
     sql_lines = []
     sql_lines.append("-- Seed data for 1000 users and their trades")
+    sql_lines.append(
+        "-- Dev login (all seeded users share this password): "
+        "user1@example.com / "
+        + dev_pw
+    )
     sql_lines.append("BEGIN;")
 
     for u_idx in range(1, 1001):
         user_id_str = str(u_idx)
         email = f"user{u_idx}@example.com"
         display_name = f"User {u_idx}"
-        # Dummy hash
-        password_hash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgNoTfQjK7z/843M2zT.Y71yV8Fm"
         created_at = datetime(2025, 1, 1).isoformat() + "Z"
 
         sql_lines.append(f"INSERT INTO users (id, email, display_name, password_hash, created_at, updated_at) VALUES ({u_idx}, '{email}', '{display_name}', '{password_hash}', '{created_at}', '{created_at}') ON CONFLICT (id) DO NOTHING;")

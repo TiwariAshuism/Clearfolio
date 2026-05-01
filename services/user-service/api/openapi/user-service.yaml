@@ -139,7 +139,7 @@ components:
           format: email
         password:
           type: string
-          minLength: 8
+          minLength: 4
     RegisterBody:
       type: object
       properties:

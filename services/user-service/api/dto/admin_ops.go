@@ -7,6 +7,11 @@ type AdminSetSuspendedRequest struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
+// AdminSetPasswordRequest sets a user's password directly (admin JWT only).
+type AdminSetPasswordRequest struct {
+	Password string `json:"password"`
+}
+
 type AdminInviteResponse struct {
 	InviteToken string    `json:"invite_token"`
 	ExpiresAt   time.Time `json:"expires_at"`

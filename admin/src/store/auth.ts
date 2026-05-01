@@ -1,5 +1,6 @@
 "use client";
 
+import { sanitizeActAsUserValue } from "@/lib/api/actAs";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -33,7 +34,8 @@ export const useAuthStore = create<AuthStore>()(
       hasHydrated: false,
 
       setSession: (token, role) => set({ token, role: role ?? null }),
-      setActAsUser: (userId) => set({ actAsUser: userId.trim() }),
+      setActAsUser: (userId) =>
+        set({ actAsUser: sanitizeActAsUserValue(userId) }),
       setHasHydrated: (v) => set({ hasHydrated: v }),
       logout: () => set({ token: null, role: null, actAsUser: "" }),
     }),
@@ -46,7 +48,13 @@ export const useAuthStore = create<AuthStore>()(
         actAsUser: s.actAsUser,
       }),
       onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
+        if (state) {
+          const fixed = sanitizeActAsUserValue(state.actAsUser);
+          if (fixed !== state.actAsUser) {
+            state.setActAsUser(fixed);
+          }
+          state.setHasHydrated(true);
+        }
       },
     }
   )

@@ -162,3 +162,15 @@ func (r *postgresUserRepository) ConsumePasswordResetToken(ctx context.Context, 
 	}
 	return rowToModel(row), nil
 }
+
+func (r *postgresUserRepository) AdminUpdatePasswordHash(ctx context.Context, id uint64, passwordHash string) error {
+	now := time.Now()
+	_, err := r.q.AdminUpdatePasswordHash(ctx, passwordHash, now, id)
+	if err != nil {
+		if usersql.ErrNoRows(err) {
+			return ErrUserNotFound
+		}
+		return err
+	}
+	return nil
+}

@@ -80,3 +80,12 @@ RETURNING id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, '
 UPDATE users
 SET display_name = $1, updated_at = $2
 WHERE id = $3;
+
+-- name: AdminUpdatePasswordHash :one
+UPDATE users
+SET password_hash = $1,
+    password_reset_token_hash = NULL,
+    password_reset_expires_at = NULL,
+    updated_at = $2
+WHERE id = $3
+RETURNING id;

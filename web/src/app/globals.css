@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+:root {
+  --brand: #3b82f6;
+  --brand-hover: #2563eb;
+}
+
+body {
+  @apply bg-zinc-50 text-zinc-900 antialiased;
+}

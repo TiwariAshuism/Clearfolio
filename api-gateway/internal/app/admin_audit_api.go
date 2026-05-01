@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"github.com/gin-gonic/gin"
@@ -75,17 +76,17 @@ func adminAuditLogsHandler(pool *pgxpool.Pool) gin.HandlerFunc {
 		defer rows.Close()
 
 		type row struct {
-			ID          int64  `json:"id"`
-			TS          string `json:"ts"`
-			Method      string `json:"method"`
-			Path        string `json:"path"`
-			Status      int    `json:"status"`
-			LatencyMS   int64  `json:"latency_ms"`
-			IP          string `json:"ip"`
-			UserAgent   string `json:"user_agent"`
-			ActorUserID int64  `json:"actor_user_id"`
-			ActorRole   string `json:"actor_role"`
-			ActAsUser   string `json:"act_as_user"`
+			ID          int64     `json:"id"`
+			TS          time.Time `json:"ts"`
+			Method      string    `json:"method"`
+			Path        string    `json:"path"`
+			Status      int32     `json:"status"`
+			LatencyMS   int64     `json:"latency_ms"`
+			IP          string    `json:"ip"`
+			UserAgent   string    `json:"user_agent"`
+			ActorUserID int64     `json:"actor_user_id"`
+			ActorRole   string    `json:"actor_role"`
+			ActAsUser   string    `json:"act_as_user"`
 		}
 
 		out := make([]row, 0, limit)
@@ -110,6 +111,12 @@ func adminAuditLogsHandler(pool *pgxpool.Pool) gin.HandlerFunc {
 				return
 			}
 			out = append(out, r)
+		}
+		if err := rows.Err(); err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+				"error": "failed to iterate audit logs",
+			})
+			return
 		}
 
 		c.JSON(http.StatusOK, out)

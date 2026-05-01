@@ -38,7 +38,18 @@ export default function PriceHealthPage() {
         ) : error ? (
           <p className="text-red-500">{error}</p>
         ) : (
-          <p>Status: <span className={data?.status === "UP" ? "text-green-500" : "text-red-500"}>{data?.status}</span></p>
+          <p>
+            Status:{" "}
+            <span
+              className={
+                data?.status?.toLowerCase() === "ok"
+                  ? "text-green-500"
+                  : "text-red-500"
+              }
+            >
+              {data?.status}
+            </span>
+          </p>
         )}
       </div>
     </div>

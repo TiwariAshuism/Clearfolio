@@ -9,6 +9,7 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/notification-service/internal/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -363,6 +364,62 @@ func (r *Repository) CountNotificationsWeekly(ctx context.Context, tx pgx.Tx, us
 	return count, err
 }
 
+// ListNotificationsForUser returns recent notifications for inbox UI.
+func (r *Repository) ListNotificationsForUser(
+	ctx context.Context,
+	userID string,
+	limit int,
+) ([]model.Notification, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, user_id, title, body, type, status, experiment_id, variant, dedup_key,
+		       metadata, created_at, sent_at, opened_at, clicked_at
+		FROM notifications
+		WHERE user_id = $1
+		ORDER BY created_at DESC
+		LIMIT $2
+	`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []model.Notification
+	for rows.Next() {
+		var n model.Notification
+		var experimentID, variant, dedupKey *string
+		var metaBytes []byte
+		if err := rows.Scan(
+			&n.ID,
+			&n.UserID,
+			&n.Title,
+			&n.Body,
+			&n.Type,
+			&n.Status,
+			&experimentID,
+			&variant,
+			&dedupKey,
+			&metaBytes,
+			&n.CreatedAt,
+			&n.SentAt,
+			&n.OpenedAt,
+			&n.ClickedAt,
+		); err != nil {
+			return nil, err
+		}
+		n.ExperimentID = experimentID
+		n.Variant = variant
+		n.DedupKey = dedupKey
+		if len(metaBytes) > 0 {
+			_ = json.Unmarshal(metaBytes, &n.Metadata)
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 func (r *Repository) UpdateNotificationStatus(ctx context.Context, id uuid.UUID, status model.NotificationStatus) error {
 	now := time.Now().UTC()
 	var query string
@@ -380,4 +437,39 @@ func (r *Repository) UpdateNotificationStatus(ctx context.Context, id uuid.UUID,
 	}
 	_, err := r.pool.Exec(ctx, query, status, now, id)
 	return err
+}
+
+// UpdateNotificationStatusForUser sets status only if the row belongs to userID.
+func (r *Repository) UpdateNotificationStatusForUser(
+	ctx context.Context,
+	userID string,
+	id uuid.UUID,
+	status model.NotificationStatus,
+) error {
+	now := time.Now().UTC()
+	var ct pgconn.CommandTag
+	var err error
+	switch status {
+	case model.StatusOpened:
+		ct, err = r.pool.Exec(ctx, `
+			UPDATE notifications SET status = $1, opened_at = $2
+			WHERE id = $3 AND user_id = $4
+		`, status, now, id, userID)
+	case model.StatusClicked:
+		ct, err = r.pool.Exec(ctx, `
+			UPDATE notifications SET status = $1, clicked_at = $2
+			WHERE id = $3 AND user_id = $4
+		`, status, now, id, userID)
+	default:
+		ct, err = r.pool.Exec(ctx, `
+			UPDATE notifications SET status = $1 WHERE id = $2 AND user_id = $3
+		`, status, id, userID)
+	}
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

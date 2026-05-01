@@ -59,6 +59,14 @@ export default function OpsLayout({
           </p>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             Base URL: <code className="text-[11px]">{apiBaseURL()}</code>
+            {process.env.NEXT_PUBLIC_DEV_GATEWAY_PROXY === "1" ? (
+              <>
+                {" "}
+                · proxied via{" "}
+                <code className="text-[11px]">/api/dev-gateway</code> (logs in
+                dev terminal)
+              </>
+            ) : null}
           </p>
         </div>
         <div className="flex flex-1 flex-wrap items-end gap-2 min-w-[200px]">
@@ -69,8 +77,8 @@ export default function OpsLayout({
             <input
               value={draftActAs}
               onChange={(e) => setDraftActAs(e.target.value)}
-              placeholder="numeric user id"
-              className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm dark:border-gray-700 dark:bg-gray-950 dark:text-white"
+              placeholder="user id or email"
+              className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-950 dark:text-white dark:placeholder:text-gray-500"
             />
           </div>
           <Button
@@ -130,7 +138,8 @@ export default function OpsLayout({
           </button>
         </div>
       </div>
-      {children}
+      {/* Remount ops routes when act-as changes so lists/tables refetch */}
+      <div key={`act-as:${actAsUser}`}>{children}</div>
     </div>
   );
 }

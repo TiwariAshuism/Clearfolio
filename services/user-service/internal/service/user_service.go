@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/user-service/api/dto"
@@ -17,9 +18,13 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// MinPasswordLen is the shortest password the API accepts (after trim).
+const MinPasswordLen = 4
+
 var (
 	ErrEmailAlreadyExists = errors.New("email already exists")
 	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrWeakPassword       = errors.New("password must be at least 4 characters")
 
 	// dummyPasswordHash is used when the user is missing so bcrypt work still runs (timing resistance).
 	dummyPasswordHash []byte
@@ -39,9 +44,12 @@ type UserService interface {
 	UpdateProfile(ctx context.Context, userID uint64, req dto.UpdateProfileRequest) error
 	AdminListUsers(ctx context.Context, limit, offset int32) ([]model.UserSummary, int64, error)
 	AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error)
+	// AdminGetUserByEmail resolves a user id for admin tools (e.g. X-Act-As-User).
+	AdminGetUserByEmail(ctx context.Context, email string) (*model.UserSummary, error)
 	AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error
 	AdminCreateInvite(ctx context.Context, id uint64) (*dto.AdminInviteResponse, error)
 	AdminCreatePasswordReset(ctx context.Context, id uint64) (*dto.AdminPasswordResetResponse, error)
+	AdminSetPassword(ctx context.Context, id uint64, password string) error
 	AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error)
 	ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (*dto.AuthResponse, error)
 }
@@ -89,6 +97,10 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint64, req dto.
 }
 
 func (s *userService) Register(ctx context.Context, req dto.RegisterRequest) error {
+	pw := strings.TrimSpace(req.Password)
+	if len(pw) < MinPasswordLen {
+		return ErrWeakPassword
+	}
 	email := emailString(req)
 	existingUser, err := s.userRepo.GetByEmail(ctx, email)
 	if err == nil && existingUser != nil {
@@ -98,7 +110,7 @@ func (s *userService) Register(ctx context.Context, req dto.RegisterRequest) err
 		return err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
@@ -181,6 +193,22 @@ func (s *userService) AdminGetUser(ctx context.Context, id uint64) (*model.UserS
 	return s.userRepo.GetSummaryByID(ctx, id)
 }
 
+func (s *userService) AdminGetUserByEmail(ctx context.Context, email string) (*model.UserSummary, error) {
+	user, err := s.userRepo.GetByEmail(ctx, strings.TrimSpace(email))
+	if err != nil {
+		return nil, err
+	}
+	return &model.UserSummary{
+		ID:          user.ID,
+		Email:       user.Email,
+		DisplayName: user.DisplayName,
+		Role:        user.Role,
+		IsSuspended: user.IsSuspended,
+		CreatedAt:   user.CreatedAt,
+		UpdatedAt:   user.UpdatedAt,
+	}, nil
+}
+
 func (s *userService) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error {
 	return s.userRepo.SetSuspension(ctx, id, suspended, reason)
 }
@@ -209,11 +237,27 @@ func (s *userService) AdminCreatePasswordReset(ctx context.Context, id uint64) (
 	return &dto.AdminPasswordResetResponse{ResetToken: token, ExpiresAt: expiresAt}, nil
 }
 
+func (s *userService) AdminSetPassword(ctx context.Context, id uint64, password string) error {
+	p := strings.TrimSpace(password)
+	if len(p) < MinPasswordLen {
+		return ErrWeakPassword
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(p), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return s.userRepo.AdminUpdatePasswordHash(ctx, id, string(hashedPassword))
+}
+
 func (s *userService) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error) {
-	if req.InviteToken == "" || req.Password == "" {
+	pw := strings.TrimSpace(req.Password)
+	if req.InviteToken == "" || pw == "" {
 		return nil, ErrInvalidCredentials
 	}
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if len(pw) < MinPasswordLen {
+		return nil, ErrWeakPassword
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
@@ -230,10 +274,14 @@ func (s *userService) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequ
 }
 
 func (s *userService) ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (*dto.AuthResponse, error) {
-	if req.ResetToken == "" || req.Password == "" {
+	pw := strings.TrimSpace(req.Password)
+	if req.ResetToken == "" || pw == "" {
 		return nil, ErrInvalidCredentials
 	}
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if len(pw) < MinPasswordLen {
+		return nil, ErrWeakPassword
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}

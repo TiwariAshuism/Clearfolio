@@ -84,6 +84,8 @@ func Run() error {
 		jwtMgr = utils.NewJWTManager(jwtSecret, "", 24*time.Hour, "")
 	}
 
+	router.Use(normalizeActAsUserMiddleware(jwtMgr))
+
 	auditPool, err := newAuditPoolFromEnv()
 	if err != nil {
 		return err
@@ -231,6 +233,9 @@ func Run() error {
 	// a catch-all wildcard with a specific health path.
 	router.Any("/api/v1/notifications/health", func(c *gin.Context) {
 		c.Request.URL.Path = "/health"
+		notificationProxy.ServeHTTP(c.Writer, c.Request)
+	})
+	router.GET("/api/v1/notifications", func(c *gin.Context) {
 		notificationProxy.ServeHTTP(c.Writer, c.Request)
 	})
 	router.Any("/api/v1/notifications/:id/open", func(c *gin.Context) {

@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/ashutoshkumar/crypto-app/services/user-service/api/dto"
 	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/repository"
@@ -72,6 +74,22 @@ func (h *AdminHandler) GetUser(ctx *gofr.Context) (interface{}, error) {
 	return user, nil
 }
 
+func (h *AdminHandler) GetUserByEmail(ctx *gofr.Context) (interface{}, error) {
+	raw := strings.TrimSpace(ctx.Param("email"))
+	if raw == "" {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"email"}}
+	}
+
+	user, err := h.svc.AdminGetUserByEmail(ctx, raw)
+	if err != nil {
+		if err == repository.ErrUserNotFound {
+			return nil, gofrhttp.ErrorEntityNotFound{Name: "user", Value: raw}
+		}
+		return nil, err
+	}
+	return user, nil
+}
+
 func (h *AdminHandler) SetSuspended(ctx *gofr.Context) (interface{}, error) {
 	raw := ctx.PathParam("id")
 	id, err := strconv.ParseUint(raw, 10, 64)
@@ -123,4 +141,29 @@ func (h *AdminHandler) CreatePasswordReset(ctx *gofr.Context) (interface{}, erro
 		return nil, err
 	}
 	return resp, nil
+}
+
+func (h *AdminHandler) SetPassword(ctx *gofr.Context) (interface{}, error) {
+	raw := ctx.PathParam("id")
+	id, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || id == 0 {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"id"}}
+	}
+	var req dto.AdminSetPasswordRequest
+	if err := ctx.Bind(&req); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.Password) == "" {
+		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"password"}}
+	}
+	if err := h.svc.AdminSetPassword(ctx, id, req.Password); err != nil {
+		if errors.Is(err, service.ErrWeakPassword) {
+			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"password"}}
+		}
+		if errors.Is(err, repository.ErrUserNotFound) {
+			return nil, gofrhttp.ErrorEntityNotFound{Name: "user", Value: fmt.Sprintf("%d", id)}
+		}
+		return nil, err
+	}
+	return map[string]string{"message": "password updated"}, nil
 }

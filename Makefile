@@ -74,8 +74,9 @@ seed-db:
 	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) exec -T postgres psql -U $(DB_USER) -d $(DB_NAME) -f - < seed_data.sql
 
 # Regenerate SQL + JSON from scripts/generate_test_data.py, then load seed_data.sql into Postgres
-.PHONY: seed-all
-seed-all: generate-data seed-db
+.PHONY: generate-seed-everything seed-all
+generate-seed-everything: generate-data seed-db
+seed-all: generate-seed-everything
 
 .PHONY: test-generated-data
 test-generated-data: generate-data
@@ -168,7 +169,8 @@ help:
 	@echo "  stack         compose build, compose up -d, then migrate"
 	@echo "  generate-data Run scripts/generate_test_data.py → seed_data.sql + test_trades_1000.json (and ledger testdata copy)"
 	@echo "  seed-db       Load repo-root seed_data.sql (DB_USER=$(DB_USER) DB_NAME=$(DB_NAME); override on cmd line)"
-	@echo "  seed-all      generate-data then seed-db (full deterministic dataset in DB + JSON artifacts)"
+	@echo "  generate-seed-everything  Regenerate seed SQL/JSON (Go bcrypt via cmd/genhash) then load into Postgres"
+	@echo "  seed-all      Alias for generate-seed-everything"
 	@echo "  test-generated-data  Regenerate data then run tax-, ledger-, portfolio-service tests that use it"
 	@echo "  codegen       Run go generate across project modules"
 	@echo "  codegen-user  Run mocks + OpenAPI + protobuf generation for user-service"

@@ -37,6 +37,11 @@ const sections: LinkSection[] = [
         label: "Monthly summary",
         hint: "GET /api/v1/tax/summary/monthly",
       },
+      {
+        href: "/ops/tax-summary/detailed-report",
+        label: "Tax detailed report",
+        hint: "Yearly + monthly + per-match tax/TDS explain",
+      },
       { href: "/ops/tax-summary/realized", label: "Realized", hint: "GET /api/v1/tax/realized" },
       { href: "/ops/tax-summary/unmatched", label: "Unmatched", hint: "GET /api/v1/tax/unmatched" },
       {

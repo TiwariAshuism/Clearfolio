@@ -12,6 +12,7 @@ package mocks
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	model "github.com/ashutoshkumar/crypto-app/services/user-service/internal/model"
 	gomock "go.uber.org/mock/gomock"
@@ -39,6 +40,65 @@ func NewMockUserRepository(ctrl *gomock.Controller) *MockUserRepository {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockUserRepository) EXPECT() *MockUserRepositoryMockRecorder {
 	return m.recorder
+}
+
+// AdminUpdatePasswordHash mocks base method.
+func (m *MockUserRepository) AdminUpdatePasswordHash(ctx context.Context, id uint64, passwordHash string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminUpdatePasswordHash", ctx, id, passwordHash)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AdminUpdatePasswordHash indicates an expected call of AdminUpdatePasswordHash.
+func (mr *MockUserRepositoryMockRecorder) AdminUpdatePasswordHash(ctx, id, passwordHash any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminUpdatePasswordHash", reflect.TypeOf((*MockUserRepository)(nil).AdminUpdatePasswordHash), ctx, id, passwordHash)
+}
+
+// ConsumeInviteToken mocks base method.
+func (m *MockUserRepository) ConsumeInviteToken(ctx context.Context, tokenHash, passwordHash, displayName string) (*model.User, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConsumeInviteToken", ctx, tokenHash, passwordHash, displayName)
+	ret0, _ := ret[0].(*model.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ConsumeInviteToken indicates an expected call of ConsumeInviteToken.
+func (mr *MockUserRepositoryMockRecorder) ConsumeInviteToken(ctx, tokenHash, passwordHash, displayName any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConsumeInviteToken", reflect.TypeOf((*MockUserRepository)(nil).ConsumeInviteToken), ctx, tokenHash, passwordHash, displayName)
+}
+
+// ConsumePasswordResetToken mocks base method.
+func (m *MockUserRepository) ConsumePasswordResetToken(ctx context.Context, tokenHash, passwordHash string) (*model.User, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConsumePasswordResetToken", ctx, tokenHash, passwordHash)
+	ret0, _ := ret[0].(*model.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ConsumePasswordResetToken indicates an expected call of ConsumePasswordResetToken.
+func (mr *MockUserRepositoryMockRecorder) ConsumePasswordResetToken(ctx, tokenHash, passwordHash any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConsumePasswordResetToken", reflect.TypeOf((*MockUserRepository)(nil).ConsumePasswordResetToken), ctx, tokenHash, passwordHash)
+}
+
+// CountUsers mocks base method.
+func (m *MockUserRepository) CountUsers(ctx context.Context) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountUsers", ctx)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountUsers indicates an expected call of CountUsers.
+func (mr *MockUserRepositoryMockRecorder) CountUsers(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountUsers", reflect.TypeOf((*MockUserRepository)(nil).CountUsers), ctx)
 }
 
 // Create mocks base method.
@@ -83,6 +143,78 @@ func (m *MockUserRepository) GetByID(ctx context.Context, id uint64) (*model.Use
 func (mr *MockUserRepositoryMockRecorder) GetByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MockUserRepository)(nil).GetByID), ctx, id)
+}
+
+// GetSummaryByID mocks base method.
+func (m *MockUserRepository) GetSummaryByID(ctx context.Context, id uint64) (*model.UserSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSummaryByID", ctx, id)
+	ret0, _ := ret[0].(*model.UserSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSummaryByID indicates an expected call of GetSummaryByID.
+func (mr *MockUserRepositoryMockRecorder) GetSummaryByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSummaryByID", reflect.TypeOf((*MockUserRepository)(nil).GetSummaryByID), ctx, id)
+}
+
+// ListSummaries mocks base method.
+func (m *MockUserRepository) ListSummaries(ctx context.Context, limit, offset int32) ([]model.UserSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListSummaries", ctx, limit, offset)
+	ret0, _ := ret[0].([]model.UserSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListSummaries indicates an expected call of ListSummaries.
+func (mr *MockUserRepositoryMockRecorder) ListSummaries(ctx, limit, offset any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSummaries", reflect.TypeOf((*MockUserRepository)(nil).ListSummaries), ctx, limit, offset)
+}
+
+// SetInviteToken mocks base method.
+func (m *MockUserRepository) SetInviteToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetInviteToken", ctx, id, tokenHash, expiresAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetInviteToken indicates an expected call of SetInviteToken.
+func (mr *MockUserRepositoryMockRecorder) SetInviteToken(ctx, id, tokenHash, expiresAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetInviteToken", reflect.TypeOf((*MockUserRepository)(nil).SetInviteToken), ctx, id, tokenHash, expiresAt)
+}
+
+// SetPasswordResetToken mocks base method.
+func (m *MockUserRepository) SetPasswordResetToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetPasswordResetToken", ctx, id, tokenHash, expiresAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetPasswordResetToken indicates an expected call of SetPasswordResetToken.
+func (mr *MockUserRepositoryMockRecorder) SetPasswordResetToken(ctx, id, tokenHash, expiresAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetPasswordResetToken", reflect.TypeOf((*MockUserRepository)(nil).SetPasswordResetToken), ctx, id, tokenHash, expiresAt)
+}
+
+// SetSuspension mocks base method.
+func (m *MockUserRepository) SetSuspension(ctx context.Context, id uint64, suspended bool, reason string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetSuspension", ctx, id, suspended, reason)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetSuspension indicates an expected call of SetSuspension.
+func (mr *MockUserRepositoryMockRecorder) SetSuspension(ctx, id, suspended, reason any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetSuspension", reflect.TypeOf((*MockUserRepository)(nil).SetSuspension), ctx, id, suspended, reason)
 }
 
 // Update mocks base method.

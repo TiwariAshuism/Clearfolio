@@ -30,6 +30,9 @@ func (h *AuthHandler) Register(ctx *gofr.Context) (interface{}, error) {
 		if errors.Is(err, service.ErrEmailAlreadyExists) {
 			return nil, gofrhttp.ErrorEntityAlreadyExist{}
 		}
+		if errors.Is(err, service.ErrWeakPassword) {
+			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"password"}}
+		}
 		return nil, err
 	}
 
@@ -60,6 +63,9 @@ func (h *AuthHandler) AcceptInvite(ctx *gofr.Context) (interface{}, error) {
 	}
 	resp, err := h.authService.AcceptInvite(ctx, req)
 	if err != nil {
+		if errors.Is(err, service.ErrWeakPassword) {
+			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"password"}}
+		}
 		return nil, err
 	}
 	return resp, nil
@@ -72,6 +78,9 @@ func (h *AuthHandler) ResetPassword(ctx *gofr.Context) (interface{}, error) {
 	}
 	resp, err := h.authService.ResetPassword(ctx, req)
 	if err != nil {
+		if errors.Is(err, service.ErrWeakPassword) {
+			return nil, gofrhttp.ErrorInvalidParam{Params: []string{"password"}}
+		}
 		return nil, err
 	}
 	return resp, nil
