@@ -74,8 +74,10 @@ func Run() error {
 
 	router.Use(corsFromEnv())
 
+	router.Use(internalAuthGuard())
+
 	// Edge guardrails: avoid overload during launch bursts.
-	router.Use(requestTimeout(15 * time.Second))
+	router.Use(requestTimeout(60 * time.Second))
 	router.Use(requestMetrics(reqsTotal, reqDuration))
 	router.Use(rateLimitByPrefix(map[string]rateLimitConfig{
 		"/api/v1/auth":        {RPS: 25, Burst: 50},
@@ -350,6 +352,21 @@ func limitRequestBodyBytes(c *gin.Context, maxBytes int64) {
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+}
+
+func internalAuthGuard() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/internal/") {
+			auth := c.GetHeader("Authorization")
+			if auth == "" {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+					"error": "Authorization header required for internal routes",
+				})
+				return
+			}
+		}
+		c.Next()
+	}
 }
 
 func clientIPFromRequest(r *http.Request) string {

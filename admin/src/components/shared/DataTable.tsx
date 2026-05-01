@@ -6,6 +6,7 @@ import {
   TableHeader,
   TableRow,
 } from "../ui/table";
+import { TableSkeleton } from "./Skeletons";
 
 interface Column<T> {
   header: string;
@@ -29,11 +30,7 @@ export function DataTable<T>({
   emptyMessage = "No data available",
 }: DataTableProps<T>) {
   if (loading) {
-    return (
-      <div className="flex h-32 items-center justify-center rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-500 border-t-transparent"></div>
-      </div>
-    );
+    return <TableSkeleton />;
   }
 
   if (error) {
