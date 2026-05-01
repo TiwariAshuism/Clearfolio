@@ -18,7 +18,7 @@ export default function HomePage() {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-white px-4 text-[#868685]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#f7fbed] px-4 text-[#868685]">
         <span
           className={`h-9 w-9 animate-pulse rounded-2xl bg-[#9fe870]/40 ${wiseRing}`}
           aria-hidden
@@ -32,7 +32,7 @@ export default function HomePage() {
 
   if (token) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-white text-[#868685]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-[#f7fbed] text-[#868685]">
         <p className="text-sm font-semibold [font-feature-settings:'calt'_on]">
           Opening your dashboard…
         </p>

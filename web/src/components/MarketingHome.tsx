@@ -44,9 +44,9 @@ const steps = [
 
 export default function MarketingHome() {
   return (
-    <div className="min-h-dvh bg-white">
+    <div className="min-h-dvh bg-[#f7fbed]">
       <header
-        className={`sticky top-0 z-40 border-b border-[rgba(14,15,12,0.12)] bg-white/90 backdrop-blur-md ${wiseRing}`}
+        className={`sticky top-0 z-40 border-b border-[#0e0f0c]/10 bg-[#fcfcfc]/95 backdrop-blur-md ring-1 ring-[#0e0f0c]/5`}
       >
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 md:py-4">
           <Link

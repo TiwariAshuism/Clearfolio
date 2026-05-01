@@ -171,3 +171,7 @@ What distinguishes Wise is its green-on-white-on-black material palette. Lime Gr
 3. Scale animations (1.05 hover, 0.95 active) on all interactive elements
 4. "calt" on everything — contextual alternates are mandatory
 5. Inter 600 for body — confident reading weight
+
+## 10. Stitch export alignment
+
+Reference screens and HTML exports: `web/stitch_crypto_portfolio_tax/` (dashboard, portfolio, tax hub, inbox, sign-in, account settings, connect data). Shared Tailwind-class bundles for that palette and layout rhythm live in `web/src/lib/design/stitch.ts`; icons use **Material Symbols Outlined** (`MaterialIcon.tsx`) loaded from the root layout. The authenticated **AppShell** and **Dashboard** follow those mocks while keeping real API wiring.

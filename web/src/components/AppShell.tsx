@@ -1,24 +1,32 @@
 "use client";
 
+import MaterialIcon from "@/components/MaterialIcon";
 import {
-  wiseLogoChipSm,
-  wiseNavDesktopActive,
-  wiseNavDesktopInactive,
-  wiseRing,
-  wiseSmall,
-  wiseText,
-} from "@/lib/design/wise";
+  stitchCanvas,
+  stitchHeader,
+  stitchMobileDock,
+  stitchNavActive,
+  stitchNavInactive,
+  stitchPrimaryPill,
+} from "@/lib/design/stitch";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React from "react";
 
-const links = [
-  { href: "/dashboard", label: "Home", short: "Home" },
-  { href: "/portfolio", label: "Portfolio", short: "Port." },
-  { href: "/tax", label: "Tax", short: "Tax" },
-  { href: "/notifications", label: "Inbox", short: "Inbox" },
-  { href: "/connections", label: "Data", short: "Data" },
-  { href: "/settings", label: "Account", short: "You" },
+const desktopLinks = [
+  { href: "/dashboard", label: "Dashboard" },
+  { href: "/portfolio", label: "Portfolio" },
+  { href: "/tax", label: "Tax Hub" },
+  { href: "/notifications", label: "Inbox" },
+  { href: "/connections", label: "Data" },
+];
+
+const mobileLinks = [
+  { href: "/dashboard", short: "Home", icon: "grid_view" },
+  { href: "/portfolio", short: "Portfolio", icon: "account_balance_wallet" },
+  { href: "/tax", short: "Taxes", icon: "receipt_long" },
+  { href: "/notifications", short: "Mail", icon: "move_to_inbox" },
+  { href: "/settings", short: "Account", icon: "person" },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -33,77 +41,77 @@ export default function AppShell({
   const pathname = usePathname();
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#e8ebe6] pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-6">
-      <header
-        className={`sticky top-0 z-40 border-b border-[rgba(14,15,12,0.12)] bg-white/90 backdrop-blur-md md:relative md:bg-white/85 ${wiseRing}`}
-      >
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 md:py-3.5">
-          <Link
-            href="/dashboard"
-            className="group flex items-center gap-2.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#9fe870]/50 focus-visible:ring-offset-2"
-          >
-            <span className={wiseLogoChipSm} aria-hidden>
-              C
-            </span>
-            <span className="flex flex-col leading-tight">
-              <span
-                className={`text-sm font-semibold tracking-tight ${wiseText.ink}`}
-              >
-                Crypto
-              </span>
-              <span className={`hidden text-[11px] sm:block ${wiseSmall}`}>
-                Portfolio &amp; tax
-              </span>
-            </span>
-          </Link>
-          <nav
-            className="hidden flex-wrap justify-end gap-1 md:flex"
-            aria-label="Main"
-          >
-            {links.map((l) => {
-              const active = isActive(pathname, l.href);
-              return (
-                <Link
-                  key={l.href}
-                  href={l.href}
-                  className={active ? wiseNavDesktopActive : wiseNavDesktopInactive}
-                >
-                  {l.label}
-                </Link>
-              );
-            })}
-            <Link href="/support" className={wiseNavDesktopInactive}>
-              Help
+    <div
+      className={`flex min-h-dvh flex-col ${stitchCanvas} pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8`}
+    >
+      <header className={stitchHeader}>
+        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-8 sm:py-4">
+          <div className="flex min-w-0 items-center gap-6 md:gap-8">
+            <Link
+              href="/dashboard"
+              className="shrink-0 text-xl font-black uppercase tracking-tighter text-[#0e0f0c] outline-none [font-feature-settings:'calt'_on] focus-visible:ring-2 focus-visible:ring-[#9fe870] focus-visible:ring-offset-2 sm:text-2xl"
+            >
+              Crypto
             </Link>
-          </nav>
+            <nav
+              className="hidden flex-wrap items-center gap-6 lg:flex"
+              aria-label="Main"
+            >
+              {desktopLinks.map((l) => {
+                const active = isActive(pathname, l.href);
+                return (
+                  <Link
+                    key={l.href}
+                    href={l.href}
+                    className={`text-sm transition-transform duration-100 active:scale-95 ${
+                      active ? stitchNavActive : stitchNavInactive
+                    }`}
+                  >
+                    {l.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+            <Link
+              href="/connections"
+              className={`hidden md:inline-flex ${stitchPrimaryPill} text-xs sm:text-sm`}
+            >
+              Connect data
+            </Link>
+            <Link
+              href="/settings"
+              className="rounded-full p-2 text-[#163300] transition-colors hover:bg-[#e2f6d5]/60 active:scale-95"
+              aria-label="Settings"
+            >
+              <MaterialIcon name="settings" size={22} />
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 md:py-8">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-8 sm:py-12">
         {children}
       </main>
 
-      <nav
-        className={`fixed bottom-0 left-0 right-0 z-40 flex border-t border-[rgba(14,15,12,0.12)] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden ${wiseRing}`}
-        aria-label="Primary"
-      >
-        {links.slice(0, 5).map((l) => {
+      <nav className={stitchMobileDock} aria-label="Primary">
+        {mobileLinks.map((l) => {
           const active = isActive(pathname, l.href);
           return (
             <Link
               key={l.href}
               href={l.href}
-              className={`relative flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 pt-1 text-[11px] font-semibold transition-colors [font-feature-settings:'calt'_on] ${
-                active ? "text-[#163300]" : "text-[#868685]"
+              className={`flex min-w-0 flex-col items-center justify-center rounded-full px-3 py-2 transition-all duration-150 active:scale-90 ${
+                active
+                  ? "scale-110 bg-[#9fe870] text-[#0e0f0c]"
+                  : "text-[#0e0f0c]/40 hover:bg-[#9fe870]/20"
               }`}
             >
-              {active ? (
-                <span
-                  className="absolute top-0 h-0.5 w-10 rounded-full bg-[#9fe870]"
-                  aria-hidden
-                />
-              ) : null}
-              <span>{l.short}</span>
+              <MaterialIcon name={l.icon} size={22} />
+              <span className="mt-0.5 max-w-[4.5rem] truncate text-center font-bold text-[10px] uppercase tracking-widest">
+                {l.short}
+              </span>
             </Link>
           );
         })}

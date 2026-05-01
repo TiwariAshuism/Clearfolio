@@ -7,12 +7,28 @@
   --wise-muted: #868685;
   --wise-secondary: #454745;
   --wise-surface: #e8ebe6;
+  --stitch-canvas: #f7fbed;
   --selection-bg: rgba(159, 232, 112, 0.35);
 }
 
 body {
-  @apply bg-white antialiased text-[#0e0f0c];
+  @apply antialiased text-[#0e0f0c];
+  background-color: var(--stitch-canvas);
   font-feature-settings: "calt" on;
+}
+
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  display: inline-block;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection {

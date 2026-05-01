@@ -33,7 +33,7 @@ export default function CustomerAppLayout({
 
   if (!hasHydrated) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#e8ebe6] px-4 text-[#868685]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#f7fbed] px-4 text-[#868685]">
         <span
           className={`h-9 w-9 animate-pulse rounded-2xl bg-[#9fe870]/40 ${wiseRing}`}
           aria-hidden
@@ -47,7 +47,7 @@ export default function CustomerAppLayout({
 
   if (!token) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-[#e8ebe6] text-[#868685]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-[#f7fbed] text-[#868685]">
         <p className="text-sm font-semibold [font-feature-settings:'calt'_on]">
           Redirecting…
         </p>
