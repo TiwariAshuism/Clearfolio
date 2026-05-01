@@ -22,8 +22,18 @@ export default function TaxUnmatchedPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<UnmatchedLot[]>("/api/v1/tax/unmatched");
-        if (!cancelled) setData(res);
+        const res = await apiJson<{ items: any[] }>("/api/v1/tax/unmatched");
+        if (!cancelled) {
+          setData(
+            res.items.map((i) => ({
+              asset: i.Asset,
+              quantity: i.QtyText,
+              timestamp: i.OccurredAt,
+              price: (i.ProceedsPaise / 100).toFixed(2),
+              type: "SELL",
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");

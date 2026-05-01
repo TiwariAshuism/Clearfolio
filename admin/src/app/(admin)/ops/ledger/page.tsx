@@ -23,8 +23,19 @@ export default function OpsLedgerPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<TimelineEntry[]>("/api/v1/ledger/timeline");
-        if (!cancelled) setData(res);
+        const res = await apiJson<{ entries: any[] }>("/api/v1/ledger/timeline");
+        if (!cancelled) {
+          setData(
+            res.entries.map((e) => ({
+              id: e.id,
+              timestamp: e.occurred_at,
+              description: e.reference_id,
+              amount: e.amount.toString(),
+              asset: e.asset,
+              type: e.entry_type,
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");

@@ -20,8 +20,20 @@ export default function TaxYearlySummaryPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<YearlySummary[]>("/api/v1/tax/summary/yearly");
-        if (!cancelled) setData(res);
+        const currentYear = new Date().getFullYear();
+        const res = await apiJson<{
+          total_profit: number;
+          total_tax: number;
+        }>(`/api/v1/tax/summary/yearly?year=${currentYear}&basis=fy`);
+        if (!cancelled) {
+          setData([
+            {
+              year: currentYear,
+              total_gain: (res.total_profit / 100).toFixed(2),
+              total_tax: (res.total_tax / 100).toFixed(2),
+            },
+          ]);
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");

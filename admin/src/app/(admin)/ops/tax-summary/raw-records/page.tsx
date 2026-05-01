@@ -23,8 +23,19 @@ export default function TaxRawRecordsPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<RawRecord[]>("/api/v1/tax/raw-records");
-        if (!cancelled) setData(res);
+        const res = await apiJson<{ items: any[] }>("/api/v1/tax/raw-records");
+        if (!cancelled) {
+          setData(
+            res.items.map((i) => ({
+              id: i.reference_id,
+              asset: i.payload?.asset ?? "-",
+              quantity: i.payload?.amount ?? i.payload?.qty ?? "-",
+              price: i.payload?.price ?? "-",
+              side: i.payload?.side ?? i.payload?.type ?? "-",
+              timestamp: i.received_at,
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");

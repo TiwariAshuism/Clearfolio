@@ -24,8 +24,20 @@ export default function TaxRealizedPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<RealizedGain[]>("/api/v1/tax/realized");
-        if (!cancelled) setData(res);
+        const res = await apiJson<{ items: any[] }>("/api/v1/tax/realized");
+        if (!cancelled) {
+          setData(
+            res.items.map((i) => ({
+              asset: i.Asset,
+              quantity: i.MatchedQtyText,
+              buy_value: (i.CostPaise / 100).toFixed(2),
+              sell_value: (i.ProceedsPaise / 100).toFixed(2),
+              gain: (i.ProfitPaise / 100).toFixed(2),
+              sell_timestamp: i.SellOccurredAt,
+              buy_timestamp: i.BuyOccurredAt,
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");

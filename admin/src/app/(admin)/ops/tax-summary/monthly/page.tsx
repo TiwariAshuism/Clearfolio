@@ -20,8 +20,23 @@ export default function TaxMonthlySummaryPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<MonthlySummary[]>("/api/v1/tax/summary/monthly");
-        if (!cancelled) setData(res);
+        const currentYear = new Date().getFullYear();
+        const res = await apiJson<{
+          months: {
+            month_start: string;
+            profit: number;
+            tax: number;
+          }[];
+        }>(`/api/v1/tax/summary/monthly?year=${currentYear}&basis=fy`);
+        if (!cancelled) {
+          setData(
+            res.months.map((m) => ({
+              month: m.month_start,
+              total_gain: (m.profit / 100).toFixed(2),
+              total_tax: (m.tax / 100).toFixed(2),
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");

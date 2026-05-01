@@ -23,8 +23,22 @@ export default function TaxIncomeEventsPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<IncomeEvent[]>("/api/v1/tax/income-events");
-        if (!cancelled) setData(res);
+        const currentYear = new Date().getFullYear();
+        const res = await apiJson<{ items: any[] }>(
+          `/api/v1/tax/income-events?fy=${currentYear}`
+        );
+        if (!cancelled) {
+          setData(
+            res.items.map((i) => ({
+              id: i.reference_id,
+              asset: i.asset,
+              amount: i.qty,
+              event_type: i.type,
+              timestamp: i.occurred_at,
+              value_in_inr: (i.fmv_inr_paise / 100).toFixed(2),
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");
