@@ -52,97 +52,111 @@ export default function DashboardPage() {
 
   const unread = (insights ?? []).filter((i) => !i.is_read).length;
 
+  const statCard =
+    "group relative overflow-hidden rounded-2xl border border-zinc-200/90 bg-white p-5 shadow-[0_12px_40px_-28px_rgba(15,23,42,0.35)] ring-1 ring-black/[0.03] transition hover:border-blue-300/80 hover:shadow-[0_18px_50px_-28px_rgba(37,99,235,0.35)]";
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold text-zinc-900">Home</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Portfolio snapshot, alerts, and tax hints for your account.
+    <div className="space-y-8 md:space-y-10">
+      <div className="relative overflow-hidden rounded-2xl border border-zinc-200/90 bg-gradient-to-br from-white via-white to-blue-50/60 p-6 shadow-[0_12px_40px_-28px_rgba(15,23,42,0.2)] ring-1 ring-black/[0.04] md:p-8">
+        <div className="absolute -right-16 -top-16 h-40 w-40 rounded-full bg-blue-500/10 blur-3xl" aria-hidden />
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 md:text-3xl">
+          Home
+        </h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-zinc-600 md:text-base">
+          Portfolio snapshot, alerts, and tax hints — pick up where you left off.
         </p>
       </div>
 
       {err ? (
-        <p className="text-sm text-red-600">{err}</p>
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {err}
+        </div>
       ) : null}
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <Link
-          href="/portfolio"
-          className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-blue-300"
-        >
-          <div className="text-xs font-medium uppercase text-zinc-500">
+        <Link href="/portfolio" className={statCard}>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
             Portfolio value
           </div>
-          <div className="mt-1 text-xl font-semibold">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
             {portfolio
               ? `₹${fmtINR(portfolio.total_value_inr)}`
               : "—"}
           </div>
-          <div className="mt-1 text-xs text-zinc-500">
+          <div className="mt-2 text-xs font-medium text-zinc-500">
             P&amp;L ₹
-            {portfolio ? fmtINR(portfolio.total_pnl_inr) : "—"}
+            <span className="tabular-nums text-zinc-700">
+              {portfolio ? fmtINR(portfolio.total_pnl_inr) : "—"}
+            </span>
           </div>
         </Link>
-        <Link
-          href="/tax"
-          className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-blue-300"
-        >
-          <div className="text-xs font-medium uppercase text-zinc-500">
-            Tax (FY {new Date().getFullYear()}, engine est.)
+        <Link href="/tax" className={statCard}>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+            Tax (FY {new Date().getFullYear()}, est.)
           </div>
-          <div className="mt-1 text-xl font-semibold">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
             {taxYear
               ? `₹${fmtINR(taxYear.total_tax / 100)}`
               : "—"}
           </div>
-          <div className="mt-1 text-xs text-zinc-500">
+          <div className="mt-2 text-xs text-zinc-500">
             Profit ₹
-            {taxYear ? fmtINR(taxYear.total_profit / 100) : "—"}{" "}
-            — informational only
+            <span className="tabular-nums font-medium text-zinc-700">
+              {taxYear ? fmtINR(taxYear.total_profit / 100) : "—"}
+            </span>
+            <span className="mt-1 block text-[11px] font-normal text-zinc-400">
+              Informational only
+            </span>
           </div>
         </Link>
-        <Link
-          href="/notifications"
-          className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-blue-300"
-        >
-          <div className="text-xs font-medium uppercase text-zinc-500">
+        <Link href="/notifications" className={statCard}>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
             Inbox
           </div>
-          <div className="mt-1 text-xl font-semibold">{unread}</div>
-          <div className="mt-1 text-xs text-zinc-500">Unread alerts</div>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+            {unread}
+          </div>
+          <div className="mt-2 text-xs font-medium text-zinc-500">
+            Unread alerts
+          </div>
         </Link>
       </section>
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-zinc-900">Insights</h2>
-          <Link href="/portfolio/history" className="text-sm text-blue-600">
-            History →
+      <section className="rounded-2xl border border-zinc-200/90 bg-white p-5 shadow-[0_12px_40px_-28px_rgba(15,23,42,0.2)] ring-1 ring-black/[0.03] md:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+          <h2 className="text-lg font-semibold tracking-tight text-zinc-900">
+            Insights
+          </h2>
+          <Link
+            href="/portfolio/history"
+            className="text-sm font-medium text-blue-600 underline-offset-4 hover:text-blue-700 hover:underline"
+          >
+            Trade history
           </Link>
         </div>
-        <ul className="mt-3 divide-y divide-zinc-100">
+        <ul className="divide-y divide-zinc-100">
           {(insights ?? []).slice(0, 5).map((i) => (
-            <li key={i.id} className="py-3">
-              <p className="font-medium text-zinc-800">{i.title}</p>
-              <p className="mt-1 text-sm text-zinc-600 line-clamp-2">
+            <li key={i.id} className="py-4 first:pt-3">
+              <p className="font-medium text-zinc-900">{i.title}</p>
+              <p className="mt-1 text-sm leading-relaxed text-zinc-600 line-clamp-2">
                 {i.description}
               </p>
               {!i.is_read ? (
-                <span className="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                <span className="mt-2 inline-block rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-100">
                   New
                 </span>
               ) : null}
             </li>
           ))}
           {(insights ?? []).length === 0 ? (
-            <li className="py-6 text-center text-sm text-zinc-500">
+            <li className="py-10 text-center text-sm text-zinc-500">
               No insights yet.
             </li>
           ) : null}
         </ul>
       </section>
 
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs leading-relaxed text-zinc-500">
         Tax figures are estimates from the in-app engine, not filing advice.{" "}
         <Link href="/support" className="text-blue-600">
           Disclaimers

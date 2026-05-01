@@ -1,10 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --brand: #3b82f6;
-  --brand-hover: #2563eb;
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --surface: #fafafa;
+  --card: #ffffff;
+  --ring: rgba(37, 99, 235, 0.35);
 }
 
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased;
+}
+
+::selection {
+  background-color: rgba(37, 99, 235, 0.18);
+}
+
+/* Smooth scrolling for in-page anchors */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }

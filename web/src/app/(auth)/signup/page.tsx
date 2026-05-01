@@ -2,6 +2,15 @@
 
 import { apiFailureMessage } from "@/lib/api/formatApiError";
 import { resolveGatewayRequestUrl } from "@/lib/api/env";
+import {
+  authCardClass,
+  authSubtitleClass,
+  authTitleClass,
+  inputClass,
+  labelClass,
+  linkMutedClass,
+  primaryBtnClass,
+} from "@/lib/ui/formStyles";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useState } from "react";
@@ -47,55 +56,71 @@ export default function SignUpPage() {
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
-      <h1 className="text-xl font-semibold text-zinc-900">Create account</h1>
-      <p className="mt-1 text-sm text-zinc-500">
-        After registering, sign in on the next screen.
-      </p>
-      <form onSubmit={onSubmit} className="mt-6 space-y-4">
+    <div className={authCardClass}>
+      <div className="mb-6 flex items-center gap-3">
+        <span
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-base font-bold text-white shadow-lg shadow-blue-600/30"
+          aria-hidden
+        >
+          C
+        </span>
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">
+          <h1 className={authTitleClass}>Create account</h1>
+          <p className={`mt-1 ${authSubtitleClass}`}>
+            After registering, you&apos;ll sign in on the next screen.
+          </p>
+        </div>
+      </div>
+      <form onSubmit={onSubmit} className="space-y-5">
+        <div>
+          <label htmlFor="signup-email" className={labelClass}>
             Email
           </label>
           <input
+            id="signup-email"
             type="email"
             autoComplete="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+            className={inputClass}
+            placeholder="you@example.com"
           />
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">
+          <label htmlFor="signup-password" className={labelClass}>
             Password
           </label>
           <input
+            id="signup-password"
             type="password"
             autoComplete="new-password"
             required
             minLength={4}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+            className={inputClass}
+            placeholder="At least 4 characters"
           />
+          <p className="mt-1.5 text-xs text-zinc-500">
+            Use at least 4 characters. Choose something unique in production.
+          </p>
         </div>
         {error ? (
-          <p className="text-sm text-red-600" role="alert">
+          <div
+            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800"
+            role="alert"
+          >
             {error}
-          </p>
+          </div>
         ) : null}
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-        >
+        <button type="submit" disabled={loading} className={primaryBtnClass}>
           {loading ? "Creating…" : "Register"}
         </button>
       </form>
-      <p className="mt-4 text-center text-sm text-zinc-600">
+      <p className="mt-6 text-center text-sm text-zinc-600">
         Have an account?{" "}
-        <Link href="/signin" className="text-blue-600 hover:underline">
+        <Link href="/signin" className={linkMutedClass}>
           Sign in
         </Link>
       </p>
