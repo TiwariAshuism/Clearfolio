@@ -122,7 +122,9 @@ export async function apiJson<T>(
     }
     const msg =
       typeof data === "object" && data !== null && "error" in data
-        ? String((data as { error?: unknown }).error)
+        ? typeof (data as { error?: unknown }).error === "object"
+          ? JSON.stringify((data as { error?: unknown }).error)
+          : String((data as { error?: unknown }).error)
         : `HTTP ${res.status}`;
     throw new Error(msg);
   }

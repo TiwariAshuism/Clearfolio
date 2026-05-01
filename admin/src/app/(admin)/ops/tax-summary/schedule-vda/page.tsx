@@ -23,8 +23,22 @@ export default function TaxScheduleVDAPage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await apiJson<ScheduleVDA[]>("/api/v1/tax/reports/schedule-vda");
-        if (!cancelled) setData(res);
+        const currentYear = new Date().getFullYear();
+        const res = await apiJson<{ items: any[] }>(
+          `/api/v1/tax/reports/schedule-vda?fy=${currentYear}`
+        );
+        if (!cancelled) {
+          setData(
+            res.items.map((i) => ({
+              asset: i.asset,
+              acquisition_date: i.date_of_acquisition,
+              transfer_date: i.date_of_transfer,
+              cost_of_acquisition: (i.cost_inr_paise / 100).toFixed(2),
+              consideration_received: (i.proceeds_inr_paise / 100).toFixed(2),
+              income_taxable: (i.gain_inr_paise / 100).toFixed(2),
+            }))
+          );
+        }
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");
