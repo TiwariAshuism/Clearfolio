@@ -1,22 +1,32 @@
 "use client";
 
-import JsonPanel from "@/components/ops/JsonPanel";
+import { DataTable } from "@/components/shared/DataTable";
 import { apiJson } from "@/lib/api/client";
 import React, { useEffect, useState } from "react";
 
+interface Price {
+  asset: string;
+  price: string;
+  timestamp: string;
+}
+
 export default function OpsPricesPage() {
-  const [data, setData] = useState<unknown>(null);
+  const [data, setData] = useState<Price[] | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiJson<unknown>("/api/v1/prices");
+        setLoading(true);
+        const res = await apiJson<Price[]>("/api/v1/prices");
         if (!cancelled) setData(res);
       } catch (e) {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Request failed");
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
@@ -24,18 +34,23 @@ export default function OpsPricesPage() {
     };
   }, []);
 
+  const columns = [
+    { header: "Asset", render: (p: Price) => p.asset },
+    { header: "Price (INR)", render: (p: Price) => p.price },
+    { header: "Last Updated", render: (p: Price) => new Date(p.timestamp).toLocaleString() },
+  ];
+
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
-        Prices
+        Market Prices
       </h1>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Public rate limits apply; no JWT required on gateway for reads.
-      </p>
-      {error ? (
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      ) : null}
-      <JsonPanel title="GET /api/v1/prices" value={data ?? "(loading)"} />
+      <DataTable
+        data={data}
+        columns={columns}
+        loading={loading}
+        error={error}
+      />
     </div>
   );
 }
