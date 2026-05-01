@@ -1,5 +1,48 @@
 # TailAdmin Next.js - Free Next.js Tailwind Admin Dashboard Template
 
+## Crypto ops quickstart (this repo)
+
+This `admin/` app is the **ops/admin UI** for the crypto microservices stack.
+
+**Rule:** The admin UI never talks to Postgres directly. All reads/writes go:
+
+`admin (browser) → api-gateway (:8080) → Go services → Postgres`
+
+### Run locally
+
+From repo root:
+
+```bash
+cd admin
+npm install
+```
+
+Create `admin/.env.local`:
+
+```bash
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+```
+
+Start:
+
+```bash
+npm run dev
+```
+
+Sign in at `/signin`, then use `/ops/*`.
+
+### Central admin audit logs
+
+If the gateway has `AUDIT_LOG_DB_URL` configured, the UI page `/ops/audit-logs`
+shows centralized audit events for `/internal/*` and `/api/v1/admin/*`.
+
+### Notes
+
+- Token storage is currently `sessionStorage` (MVP). Production should use **httpOnly cookies + CSRF**.
+- Smoke tests live in `admin/E2E_CHECKLIST.md`.
+
+---
+
 TailAdmin is a free and open-source admin dashboard template built on **Next.js and Tailwind CSS** providing developers with everything they need to create a feature-rich and data-driven: back-end, dashboard, or admin panel solution for any sort of web project.
 
 ![TailAdmin - Next.js Dashboard Preview](./banner.png)
