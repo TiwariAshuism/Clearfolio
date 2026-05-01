@@ -1,6 +1,6 @@
 "use client";
 import Button from "@/components/ui/button/Button";
-import { useAuth } from "@/context/AuthContext";
+import { useAuthStore } from "@/store/auth";
 import { apiBaseURL } from "@/lib/api/env";
 import { ChevronLeftIcon, EyeCloseIcon, EyeIcon } from "@/icons";
 import Link from "next/link";
@@ -9,7 +9,7 @@ import React, { useState } from "react";
 
 export default function SignInForm() {
   const router = useRouter();
-  const { setSession } = useAuth();
+  const setSession = useAuthStore((s) => s.setSession);
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

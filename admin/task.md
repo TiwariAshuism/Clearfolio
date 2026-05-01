@@ -17,46 +17,22 @@ UPDATE users SET role = 'admin' WHERE email = 'your@email.com';
 
 ## Implementation status (last reviewed)
 
-Summary counts:
-
-| Status | Epics | Rough tasks |
-|--------|-------|-------------|
-| **Done or largely done** | A (mostly), B, C (core), D (read pages), K (MVP) | ~48 |
-| **Partially done** | E, F, G, H, J, I (placeholder only) | ~30 |
-| **Not started / backlog** | Broader polish (audit log, E2E, production cookie auth), gaps below | ~18 |
-
-### Done (in repo today)
-
-| Area | What shipped |
-|------|----------------|
-| **Gateway** | CORS via `ADMIN_CORS_ORIGINS`; `POST /internal/ledger/ingest` → ledger; `/api/v1/admin/*` → user-service; `/internal/ledger` rate limits (`api-gateway/internal/app/`). |
-| **RBAC + act-as** | Migration `017_users_role.sql`; JWT `role` + `Generate(userID, role)`; `ResolveEffectiveUserID` + `X-Act-As-User` on ledger, tax, portfolio, insights, pipeline; tax **`POST /internal/tax/recompute`** accepts **`user_id`** for admins; CSV upload validates JWT + `user_id` vs effective user; **`POST /internal/price/*`** requires **admin** JWT (`price-service`). |
-| **User admin API** | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}`; OpenAPI + regenerated DTOs; middleware protects `/api/v1/admin` (admin role). |
-| **Admin UI** | `.env.example` → `NEXT_PUBLIC_API_BASE_URL`; `apiFetch` / `apiJson` + sessionStorage auth; `AuthProvider`; **`/signin`** → gateway login → **`/ops`**; **`/ops`** layout with act-as banner + logout; sidebar **Crypto (gateway)**. |
-| **Ledger / books UI** | Timeline → `GET /api/v1/ledger/timeline`; **Books summary** → `GET /api/v1/books/summary`; **Books entries** → `GET /api/v1/books/entries`; **Cashflow** → `GET /api/v1/ledger/cashflow`; **Daily** → `GET /api/v1/ledger/daily`. |
-| **Tax UI** | Yearly → `GET /api/v1/tax/summary/yearly`; **Monthly** → `GET /api/v1/tax/summary/monthly`; **Realized** → `GET /api/v1/tax/realized`; **Schedule VDA** → `GET /api/v1/tax/reports/schedule-vda`; **Income events** → `GET /api/v1/tax/income-events`; **Tax Actions** → `POST /internal/tax/recompute` (body does not yet expose optional `user_id` for cross-user recompute). |
-| **Pipeline UI** | **Health** → `GET /api/v1/pipeline/health`; **CSV multipart upload** → `POST /internal/pipeline/csv/upload` (`pipeline/upload` page). |
-| **Insights UI** | List → `GET /api/v1/insights`; **Mark read** → `POST /api/v1/insights/{id}/read`. |
-| **Prices UI** | Batch → `GET /api/v1/prices`; **Price Actions** → `POST /internal/price/reload-scheduler`. |
-| **Notifications** | Placeholder **`/ops/notifications`** (backlog copy). |
-| **Portfolio / users** | Overview → `GET /api/v1/portfolio`; users list → `GET /api/v1/admin/users?limit=50&offset=0` (fixed query for now). |
-
 ### Pending (still to implement)
 
 | Epic | Pending items |
 |------|----------------|
 | **A** | Production **same-origin** proxy doc/runbook; **Increase gateway `requestTimeout`** (or upload-specific routing) for large CSV via gateway; optional **`ADMIN_CORS_ORIGINS`** value documented next to Grafana vs Next dev **port 3000** clash. |
-| **B** | **Central admin audit log**; optional **API keys** for automation; gateway-only validation that **`Authorization`** exists on `/internal/*` (today enforced per service). |
+| **B** | **Central admin audit log backend** (storage + UI beyond placeholder); optional **API keys** for automation; gateway-only validation that **`Authorization`** exists on `/internal/*` (today enforced per service). |
 | **C** | **PATCH suspend / ban user**; **password reset / invite**; formal **integration/E2E** checklist vs curls only; **`cursor`-based pagination** if desired beyond offset/limit. |
-| **D** | Optional **`POST /internal/ledger/ingest`** form; document query params (offset/limit/year/etc.) in UI copy. |
-| **E** | UI for **unmatched**, **raw-records**, **what-if**, **tax health**; **`POST /internal/tax/tds/import`** form; optional **`user_id`** in recompute JSON from Tax Actions; CSV/binary responses; consistent **401/403/429** UX. |
-| **F** | UI: **`GET /api/v1/portfolio/history`**, **`/api/v1/portfolio/{asset}`**, **`/api/v1/portfolio/health`**. |
-| **G** | Ingest forms: Binance JSON, CSV JSON, normalized **`POST /internal/pipeline/ingest`**; rate-limit (**429**) messaging; payload docs inline (`pipeline-service` README). |
-| **H** | **Health** endpoint page; polished empty states. |
+| **D** | Document query params (offset/limit/year/etc.) in UI copy; improve ingest UX (schema hints + validation). |
+| **E** | Optional **`user_id`** in recompute JSON from Tax Actions; CSV/binary download UX where applicable; consistent **401/403/429** UX. |
+| **F** | Add cross-linking from overview → per-asset details; richer history visualization (optional). |
+| **G** | Rate-limit (**429**) messaging; payload docs inline (link `pipeline-service` README); better validation for JSON textarea inputs. |
+| **H** | Add **Insights health** page (`GET /api/v1/insights/health`) + polished empty states. |
 | **I** | Backend inbox APIs + gateway routes when ready (placeholder page exists). |
-| **J** | UI: **`GET /api/v1/price/{asset}`**, **`/api/v1/price/historical/{asset}`**, **`/api/v1/price/health`**; glitch/rate-limit copy. |
-| **K** | **Paginated users table** wired to `limit`/`offset`; shared **loading skeleton / error boundary**; **React Query / SWR**; **`admin/README.md`** dev snippet (or root README section); tighten **sessionStorage → httpOnly** path for production. |
-
+| **J** | Glitch/rate-limit copy; optional asset picker UI and caching. |
+| **K** | Shared **loading skeleton / error boundary**; **React Query / SWR**; add project-specific `admin/README` dev snippet (current README is template); tighten **sessionStorage → httpOnly** path for production. |
+{P}
 ---
 
 ## Architecture

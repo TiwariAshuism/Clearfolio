@@ -3,6 +3,7 @@
 import { DataTable } from "@/components/shared/DataTable";
 import Badge from "@/components/ui/badge/Badge";
 import { apiJson } from "@/lib/api/client";
+import Link from "next/link";
 import React, { useEffect, useState } from "react";
 
 interface Insight {
@@ -75,9 +76,17 @@ export default function OpsInsightsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
-        Portfolio Insights
-      </h1>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
+          Portfolio Insights
+        </h1>
+        <Link
+          href="/ops/insights/health"
+          className="text-sm text-brand-600 hover:underline dark:text-brand-400"
+        >
+          Service health
+        </Link>
+      </div>
       <DataTable
         data={data}
         columns={columns}

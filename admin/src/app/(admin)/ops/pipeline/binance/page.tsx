@@ -1,6 +1,7 @@
 "use client";
 
 import { apiJson } from "@/lib/api/client";
+import { parseJsonOrThrow } from "@/lib/safeJson";
 import React, { useState } from "react";
 
 export default function PipelineBinancePage() {
@@ -10,11 +11,11 @@ export default function PipelineBinancePage() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    const payload = JSON.parse(formData.get("json") as string);
 
     try {
       setLoading(true);
       setResult(null);
+      const payload = parseJsonOrThrow(String(formData.get("json") ?? ""));
       const res = await apiJson<{ message: string }>("/internal/pipeline/binance/trade", {
         method: "POST",
         body: JSON.stringify(payload),

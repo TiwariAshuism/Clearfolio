@@ -1,7 +1,7 @@
 "use client";
 
 import Button from "@/components/ui/button/Button";
-import { useAuth } from "@/context/AuthContext";
+import { useAuthStore } from "@/store/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
@@ -12,7 +12,11 @@ export default function OpsLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { token, role, actAsUser, setActAsUser, logout } = useAuth();
+  const token = useAuthStore((s) => s.token);
+  const role = useAuthStore((s) => s.role);
+  const actAsUser = useAuthStore((s) => s.actAsUser);
+  const setActAsUser = useAuthStore((s) => s.setActAsUser);
+  const logout = useAuthStore((s) => s.logout);
   const [draftActAs, setDraftActAs] = useState(actAsUser);
   const [ready, setReady] = useState(false);
 

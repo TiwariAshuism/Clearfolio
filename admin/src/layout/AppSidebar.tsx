@@ -51,6 +51,7 @@ const navItems: NavItem[] = [
       { name: "CSV JSON Ingest", path: "/ops/pipeline/csv-json", pro: false },
       { name: "Manual Ingest", path: "/ops/pipeline/manual", pro: false },
       { name: "Insights", path: "/ops/insights", pro: false },
+      { name: "Insights Health", path: "/ops/insights/health", pro: false },
       { name: "Prices", path: "/ops/prices", pro: false },
       { name: "Price Actions", path: "/ops/prices/actions", pro: false },
       { name: "Price Health", path: "/ops/prices/health", pro: false },

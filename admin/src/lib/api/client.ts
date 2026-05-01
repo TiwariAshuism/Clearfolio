@@ -71,6 +71,17 @@ export async function apiJson<T>(
     }
   }
   if (!res.ok) {
+    if (res.status === 429) {
+      const retryAfter = res.headers.get("Retry-After");
+      const hint = retryAfter ? ` (retry-after: ${retryAfter}s)` : "";
+      throw new Error(`Rate limited (429)${hint}`);
+    }
+    if (res.status === 401) {
+      throw new Error("Unauthorized (401) — please sign in again");
+    }
+    if (res.status === 403) {
+      throw new Error("Forbidden (403) — admin role may be required");
+    }
     const msg =
       typeof data === "object" && data !== null && "error" in data
         ? String((data as { error?: unknown }).error)
