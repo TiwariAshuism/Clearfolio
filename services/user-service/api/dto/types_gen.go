@@ -4,6 +4,8 @@
 package dto
 
 import (
+	"time"
+
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -11,11 +13,30 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
+// AdminUserSummary defines model for AdminUserSummary.
+type AdminUserSummary struct {
+	CreatedAt   *time.Time `json:"created_at,omitempty"`
+	DisplayName *string    `json:"display_name,omitempty"`
+	Email       *string    `json:"email,omitempty"`
+	Id          *int64     `json:"id,omitempty"`
+	Role        *string    `json:"role,omitempty"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+}
+
+// AdminUsersListResponse defines model for AdminUsersListResponse.
+type AdminUsersListResponse struct {
+	Items *[]AdminUserSummary `json:"items,omitempty"`
+	Total *int64              `json:"total,omitempty"`
+}
+
 // AuthResponse defines model for AuthResponse.
 type AuthResponse struct {
 	AccessToken string `json:"access_token"`
 	ExpiresIn   int64  `json:"expires_in"`
-	TokenType   string `json:"token_type"`
+
+	// Role JWT role claim (user or admin)
+	Role      *string `json:"role,omitempty"`
+	TokenType string  `json:"token_type"`
 }
 
 // LoginRequest defines model for LoginRequest.
@@ -49,6 +70,12 @@ type UpdateProfileBody struct {
 // UpdateProfileRequest defines model for UpdateProfileRequest.
 type UpdateProfileRequest struct {
 	DisplayName string `json:"display_name"`
+}
+
+// AdminListUsersParams defines parameters for AdminListUsers.
+type AdminListUsersParams struct {
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.

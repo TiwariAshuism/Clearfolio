@@ -23,6 +23,18 @@ type JWTManager struct {
 type UserClaims struct {
 	jwt.RegisteredClaims
 	UserID uint64 `json:"user_id"`
+	// Role is "user" or "admin"; omitted in legacy tokens (treated as user).
+	Role string `json:"role,omitempty"`
+}
+
+const (
+	RoleUser  = "user"
+	RoleAdmin = "admin"
+)
+
+// IsAdminRole reports whether r grants admin privileges.
+func IsAdminRole(r string) bool {
+	return r == RoleAdmin
 }
 
 func NewJWTManager(secretKey, issuer string, tokenDuration time.Duration, audience string) *JWTManager {
@@ -34,7 +46,10 @@ func NewJWTManager(secretKey, issuer string, tokenDuration time.Duration, audien
 	}
 }
 
-func (m *JWTManager) Generate(userID uint64) (string, int64, error) {
+func (m *JWTManager) Generate(userID uint64, role string) (string, int64, error) {
+	if role == "" {
+		role = RoleUser
+	}
 	expiresAt := time.Now().Add(m.tokenDuration)
 	rc := jwt.RegisteredClaims{
 		Issuer:    m.issuer,
@@ -48,6 +63,7 @@ func (m *JWTManager) Generate(userID uint64) (string, int64, error) {
 	claims := UserClaims{
 		RegisteredClaims: rc,
 		UserID:           userID,
+		Role:             role,
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

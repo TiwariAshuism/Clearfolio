@@ -28,6 +28,19 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   {
+    icon: <PlugInIcon />,
+    name: "Crypto (gateway)",
+    subItems: [
+      { name: "Ops overview", path: "/ops", pro: false },
+      { name: "Users (admin API)", path: "/ops/users", pro: false },
+      { name: "Tax summary", path: "/ops/tax-summary", pro: false },
+      { name: "Portfolio", path: "/ops/portfolio", pro: false },
+      { name: "Ledger timeline", path: "/ops/ledger", pro: false },
+      { name: "Insights", path: "/ops/insights", pro: false },
+      { name: "Prices", path: "/ops/prices", pro: false },
+    ],
+  },
+  {
     icon: <GridIcon />,
     name: "Dashboard",
     subItems: [{ name: "Ecommerce", path: "/", pro: false }],

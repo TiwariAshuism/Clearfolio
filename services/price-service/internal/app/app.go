@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/cache"
@@ -22,6 +23,7 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/service"
 	"github.com/ashutoshkumar/crypto-app/services/price-service/internal/stream"
 	sharedcache "github.com/ashutoshkumar/crypto-app/shared/cache"
+	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"github.com/prometheus/client_golang/prometheus"
 	"gofr.dev/pkg/gofr"
 	gofrhttp "gofr.dev/pkg/gofr/http"
@@ -107,7 +109,27 @@ func Run() error {
 	s := scheduler.New(svc, log)
 	h := handler.New(svc, s)
 
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	if jwtSecret == "" {
+		jwtSecret = "supersecret"
+	}
+	jwtIssuer := strings.TrimSpace(os.Getenv("JWT_ISSUER"))
+	if jwtIssuer == "" {
+		jwtIssuer = "crypto-app"
+	}
+	jwtAudience := strings.TrimSpace(os.Getenv("JWT_AUDIENCE"))
+	expStr := strings.TrimSpace(os.Getenv("JWT_EXPIRATION"))
+	if expStr == "" {
+		expStr = "168h"
+	}
+	jwtDur, derr := time.ParseDuration(expStr)
+	if derr != nil {
+		return fmt.Errorf("parse JWT_EXPIRATION: %w", derr)
+	}
+	jwtManager := utils.NewJWTManager(jwtSecret, jwtIssuer, jwtDur, jwtAudience)
+
 	app.UseMiddleware(gofrhttp.Middleware(middleware.RequestID()))
+	app.UseMiddleware(gofrhttp.Middleware(middleware.RequireAdminInternalJWT(jwtManager)))
 	app.UseMiddleware(gofrhttp.Middleware(middleware.PublicRateLimit(cfg.PublicRPS, cfg.PublicBurst)))
 
 	app.GET("/health", h.Health)

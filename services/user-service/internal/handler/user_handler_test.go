@@ -9,6 +9,7 @@ import (
 
 	"github.com/ashutoshkumar/crypto-app/services/user-service/api/dto"
 	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/middleware"
+	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"gofr.dev/pkg/gofr"
@@ -37,9 +38,39 @@ func (m *mockUserService) UpdateProfile(ctx context.Context, userID uint64, req 
 	return args.Error(0)
 }
 
+func (m *mockUserService) AdminListUsers(ctx context.Context, limit, offset int32) ([]model.UserSummary, int64, error) {
+	args := m.Called(ctx, limit, offset)
+	var items []model.UserSummary
+	if v := args.Get(0); v != nil {
+		if typed, ok := v.([]model.UserSummary); ok {
+			items = typed
+		}
+	}
+	var total int64
+	if v := args.Get(1); v != nil {
+		if n, ok := v.(int64); ok {
+			total = n
+		}
+	}
+	return items, total, args.Error(2)
+}
+
+func (m *mockUserService) AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error) {
+	args := m.Called(ctx, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	u, ok := args.Get(0).(*model.UserSummary)
+	if !ok {
+		return nil, args.Error(1)
+	}
+	return u, args.Error(1)
+}
+
 func TestAuthHandler_UpdateProfile(t *testing.T) {
 	t.Run("successful profile update", func(t *testing.T) {
 		mockSvc := new(mockUserService)
+		t.Cleanup(func() { mockSvc.AssertExpectations(t) })
 		h := NewAuthHandler(mockSvc)
 
 		reqBody := []byte(`{"display_name":"John Doe"}`)
@@ -48,7 +79,7 @@ func TestAuthHandler_UpdateProfile(t *testing.T) {
 
 		ctx := &gofr.Context{
 			Context: middleware.WithUserID(r.Context(), 123),
-			Request:   gofrhttp.NewRequest(r),
+			Request: gofrhttp.NewRequest(r),
 		}
 
 		mockSvc.On("UpdateProfile", mock.Anything, uint64(123), mock.Anything).Return(nil)

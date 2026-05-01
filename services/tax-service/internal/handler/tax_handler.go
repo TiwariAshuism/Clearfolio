@@ -15,6 +15,7 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/middleware"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/tax-service/internal/rules"
+	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"github.com/jackc/pgx/v5"
 	"gofr.dev/pkg/gofr"
 	gofrhttp "gofr.dev/pkg/gofr/http"
@@ -114,17 +115,22 @@ func (h *TaxHandler) RecomputeUser(ctx *gofr.Context) (interface{}, error) {
 
 	var req recomputeRequest
 	_ = ctx.Bind(&req)
-	if req.UserID != "" && req.UserID != userID {
+
+	target := userID
+	if role, ok := middleware.BearerRoleFromContext(ctx.Context); ok &&
+		utils.IsAdminRole(role) && strings.TrimSpace(req.UserID) != "" {
+		target = strings.TrimSpace(req.UserID)
+	} else if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != userID {
 		return nil, gofrhttp.ErrorInvalidParam{Params: []string{"user_id"}}
 	}
 
-	realized, unmatched, err := h.RecomputeUserInternal(ctx.Context, userID)
+	realized, unmatched, err := h.RecomputeUserInternal(ctx.Context, target)
 	if err != nil {
 		return nil, err
 	}
 
 	if h.cache != nil {
-		h.cache.InvalidateUser(ctx.Context, userID)
+		h.cache.InvalidateUser(ctx.Context, target)
 	}
 
 	return map[string]any{

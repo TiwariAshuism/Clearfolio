@@ -43,6 +43,63 @@ paths:
                 $ref: "#/components/schemas/AuthResponse"
         "401":
           description: Invalid credentials
+  /api/v1/admin/users:
+    get:
+      operationId: AdminListUsers
+      summary: List users (admin JWT only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        "200":
+          description: Users page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUsersListResponse"
+        "401":
+          description: Missing or invalid token
+        "403":
+          description: Not an admin
+  /api/v1/admin/users/{id}:
+    get:
+      operationId: AdminGetUser
+      summary: Get user by id without secrets (admin JWT only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: User summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserSummary"
+        "401":
+          description: Missing or invalid token
+        "403":
+          description: Not an admin
+        "404":
+          description: User not found
   /api/v1/user/profile:
     patch:
       operationId: UpdateProfile
@@ -112,6 +169,37 @@ components:
         token_type:
           type: string
         expires_in:
+          type: integer
+          format: int64
+        role:
+          type: string
+          description: JWT role claim (user or admin)
+    AdminUserSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        email:
+          type: string
+        display_name:
+          type: string
+        role:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    AdminUsersListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUserSummary"
+        total:
           type: integer
           format: int64
     UpdateProfileRequest:

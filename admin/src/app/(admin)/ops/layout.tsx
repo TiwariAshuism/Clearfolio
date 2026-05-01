@@ -1,0 +1,93 @@
+"use client";
+
+import Button from "@/components/ui/button/Button";
+import { useAuth } from "@/context/AuthContext";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import React, { useEffect, useState } from "react";
+
+export default function OpsLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const { token, role, actAsUser, setActAsUser, logout } = useAuth();
+  const [draftActAs, setDraftActAs] = useState(actAsUser);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    setDraftActAs(actAsUser);
+  }, [actAsUser]);
+
+  useEffect(() => {
+    if (!token) {
+      router.replace("/signin");
+      return;
+    }
+    setReady(true);
+  }, [token, router]);
+
+  if (!token || !ready) {
+    return (
+      <div className="rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
+        Checking session…
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <div>
+          <p className="text-xs uppercase text-gray-500 dark:text-gray-400">
+            Gateway session
+          </p>
+          <p className="text-sm text-gray-800 dark:text-white">
+            Role: <strong>{role ?? "unknown"}</strong>
+          </p>
+        </div>
+        <div className="flex flex-1 flex-wrap items-end gap-2 min-w-[200px]">
+          <div className="flex-1">
+            <label className="mb-1 block text-xs text-gray-600 dark:text-gray-400">
+              X-Act-As-User (admins only)
+            </label>
+            <input
+              value={draftActAs}
+              onChange={(e) => setDraftActAs(e.target.value)}
+              placeholder="numeric user id"
+              className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm dark:border-gray-700 dark:bg-gray-950 dark:text-white"
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            onClick={() => setActAsUser(draftActAs)}
+          >
+            Apply
+          </Button>
+        </div>
+        <div className="flex gap-2">
+          <Link
+            href="/ops"
+            className="text-sm text-brand-600 hover:underline dark:text-brand-400"
+          >
+            Ops home
+          </Link>
+          <button
+            type="button"
+            className="text-sm text-red-600 hover:underline dark:text-red-400"
+            onClick={() => {
+              logout();
+              router.replace("/signin");
+            }}
+          >
+            Log out
+          </button>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}

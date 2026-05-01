@@ -51,6 +51,7 @@ func Run() error {
 	userService := middleware.LoggingMiddleware(logger)(baseSvc)
 
 	authHandler := handler.NewAuthHandler(userService)
+	adminHandler := handler.NewAdminHandler(userService)
 
 	gofrApp.UseMiddleware(
 		gofrhttp.Middleware(middleware.RequestID()),
@@ -61,6 +62,9 @@ func Run() error {
 	gofrApp.POST("/api/v1/auth/register", authHandler.Register)
 	gofrApp.POST("/api/v1/auth/login", authHandler.Login)
 	gofrApp.PATCH("/api/v1/user/profile", authHandler.UpdateProfile)
+
+	gofrApp.GET("/api/v1/admin/users", adminHandler.ListUsers)
+	gofrApp.GET("/api/v1/admin/users/{id}", adminHandler.GetUser)
 
 	gofrApp.Run()
 

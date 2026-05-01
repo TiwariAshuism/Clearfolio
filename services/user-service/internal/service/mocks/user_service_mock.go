@@ -14,6 +14,7 @@ import (
 	reflect "reflect"
 
 	dto "github.com/ashutoshkumar/crypto-app/services/user-service/api/dto"
+	model "github.com/ashutoshkumar/crypto-app/services/user-service/internal/model"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -39,6 +40,37 @@ func NewMockUserService(ctrl *gomock.Controller) *MockUserService {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockUserService) EXPECT() *MockUserServiceMockRecorder {
 	return m.recorder
+}
+
+// AdminGetUser mocks base method.
+func (m *MockUserService) AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminGetUser", ctx, id)
+	ret0, _ := ret[0].(*model.UserSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdminGetUser indicates an expected call of AdminGetUser.
+func (mr *MockUserServiceMockRecorder) AdminGetUser(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminGetUser", reflect.TypeOf((*MockUserService)(nil).AdminGetUser), ctx, id)
+}
+
+// AdminListUsers mocks base method.
+func (m *MockUserService) AdminListUsers(ctx context.Context, limit, offset int32) ([]model.UserSummary, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdminListUsers", ctx, limit, offset)
+	ret0, _ := ret[0].([]model.UserSummary)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// AdminListUsers indicates an expected call of AdminListUsers.
+func (mr *MockUserServiceMockRecorder) AdminListUsers(ctx, limit, offset any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminListUsers", reflect.TypeOf((*MockUserService)(nil).AdminListUsers), ctx, limit, offset)
 }
 
 // Login mocks base method.

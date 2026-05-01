@@ -5,20 +5,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ashutoshkumar/crypto-app/shared/httpjwt"
 	"github.com/ashutoshkumar/crypto-app/shared/utils"
 )
 
-type ctxKey int
-
-const ctxKeyUserID ctxKey = 1
-
 func UserIDFromContext(ctx context.Context) (uint64, bool) {
-	v := ctx.Value(ctxKeyUserID)
-	if v == nil {
-		return 0, false
-	}
-	id, ok := v.(uint64)
-	return id, ok
+	return httpjwt.UserID(ctx)
 }
 
 var protectedPrefixes = []string{
@@ -64,7 +56,13 @@ func JWTHTTPMiddleware(jwtManager *utils.JWTManager) func(http.Handler) http.Han
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), ctxKeyUserID, claims.UserID)
+			effective, err := utils.ResolveEffectiveUserID(claims, r.Header.Get("X-Act-As-User"))
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+
+			ctx := httpjwt.WithAuth(r.Context(), effective, claims.Role)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

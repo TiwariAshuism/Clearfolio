@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/user-service/api/dto"
+	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/model"
 	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/service"
 	"github.com/go-kit/log"
 )
@@ -55,4 +56,29 @@ func (mw loggingMiddleware) UpdateProfile(ctx context.Context, userID uint64, re
 	}(time.Now())
 
 	return mw.next.UpdateProfile(ctx, userID, req)
+}
+
+func (mw loggingMiddleware) AdminListUsers(ctx context.Context, limit, offset int32) (items []model.UserSummary, total int64, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminListUsers",
+			"limit", limit,
+			"offset", offset,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminListUsers(ctx, limit, offset)
+}
+
+func (mw loggingMiddleware) AdminGetUser(ctx context.Context, id uint64) (u *model.UserSummary, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminGetUser",
+			"user_id", id,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminGetUser(ctx, id)
 }

@@ -293,6 +293,10 @@ services:
       - COINGECKO_BASE_URL=https://api.coingecko.com/api/v3
       # Optional: set for higher rate limits / reliability.
       # - COINGECKO_API_KEY=...
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+      - JWT_EXPIRATION=168h
+      - JWT_AUDIENCE=
     depends_on:
       redis:
         condition: service_healthy
@@ -316,6 +320,9 @@ services:
       - TAX_SERVICE_URL=http://tax-service:8087
       - PORTFOLIO_SERVICE_URL=http://portfolio-service:8088
       - PRICE_SERVICE_URL=http://price-service:8089
+      # Comma-separated browser origins for admin Next.js (CORS). Example:
+      # - ADMIN_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+      - ADMIN_CORS_ORIGINS=${ADMIN_CORS_ORIGINS:-}
     depends_on:
       - user-service
       - ledger-service

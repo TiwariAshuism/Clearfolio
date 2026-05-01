@@ -68,11 +68,19 @@ func Run() error {
 		_ = json.Unmarshal([]byte(cfg.AssetINRRateJSON), &assetRates)
 	}
 
+	jwtManager := utils.NewJWTManager(
+		cfg.JWTSecret,
+		cfg.JWTIssuer,
+		cfg.JWTExpiration,
+		cfg.JWTAudience,
+	)
+
 	// Streaming upload server (multipart CSV).
 	up := &upload.Server{
-		Repo:     repo,
-		EventPub: jsonPub,
-		Conv:     normalizer.Converter{USDINRRate: cfg.USDINRRate, AssetINR: assetRates},
+		Repo:       repo,
+		EventPub:   jsonPub,
+		Conv:       normalizer.Converter{USDINRRate: cfg.USDINRRate, AssetINR: assetRates},
+		JWTManager: jwtManager,
 	}
 	go func() {
 		slogJSON.Info("upload server listening", "port", cfg.UploadPort)
@@ -81,13 +89,6 @@ func Run() error {
 
 	ingestHandler := handler.NewIngestHandler(repo, jsonPub, normalizer.Converter{USDINRRate: cfg.USDINRRate, AssetINR: assetRates})
 	manualHandler := handler.NewManualHandler(ingestHandler)
-
-	jwtManager := utils.NewJWTManager(
-		cfg.JWTSecret,
-		cfg.JWTIssuer,
-		cfg.JWTExpiration,
-		cfg.JWTAudience,
-	)
 
 	app.UseMiddleware(
 		gofrhttp.Middleware(middleware.RequestID()),

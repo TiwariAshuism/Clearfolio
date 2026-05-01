@@ -72,12 +72,15 @@ func Run() error {
 
 	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
+	router.Use(corsFromEnv())
+
 	// Edge guardrails: avoid overload during launch bursts.
 	router.Use(requestTimeout(15 * time.Second))
 	router.Use(requestMetrics(reqsTotal, reqDuration))
 	router.Use(rateLimitByPrefix(map[string]rateLimitConfig{
 		"/api/v1/auth":        {RPS: 25, Burst: 50},
 		"/internal/pipeline":  {RPS: 10, Burst: 20},
+		"/internal/ledger":   {RPS: 15, Burst: 30},
 		"/api/v1/pipeline":    {RPS: 20, Burst: 40},
 		"/internal/tax":       {RPS: 5, Burst: 10},
 		"/internal/price":     {RPS: 5, Burst: 10},
@@ -130,11 +133,20 @@ func Run() error {
 		userProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
+	router.Any("/api/v1/admin/*path", func(c *gin.Context) {
+		userProxy.ServeHTTP(c.Writer, c.Request)
+	})
+
 	router.Any("/api/v1/books/*path", func(c *gin.Context) {
 		ledgerProxy.ServeHTTP(c.Writer, c.Request)
 	})
 
 	router.Any("/api/v1/ledger/*path", func(c *gin.Context) {
+		ledgerProxy.ServeHTTP(c.Writer, c.Request)
+	})
+
+	router.Any("/internal/ledger/ingest", func(c *gin.Context) {
+		limitRequestBodyBytes(c, 1<<20) // 1 MiB
 		ledgerProxy.ServeHTTP(c.Writer, c.Request)
 	})
 

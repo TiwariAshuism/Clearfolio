@@ -3,6 +3,7 @@ package upload
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/events"
@@ -10,14 +11,15 @@ import (
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/parser"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/repository"
 	"github.com/ashutoshkumar/crypto-app/services/pipeline-service/internal/service"
+	"github.com/ashutoshkumar/crypto-app/shared/utils"
 )
 
-// Server provides true streaming CSV upload using net/http.
-// This exists because GoFr's Request abstraction doesn't expose raw multipart streams.
+// Server provides true streaming CSV uploads using net/http.
 type Server struct {
-	Repo     *repository.Repository
-	EventPub *events.JSONEventPublisher
-	Conv     normalizer.Converter
+	Repo       *repository.Repository
+	EventPub   *events.JSONEventPublisher
+	Conv       normalizer.Converter
+	JWTManager *utils.JWTManager
 }
 
 func (s *Server) Handler() http.Handler {
@@ -26,33 +28,88 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
+func writeUploadJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
 func (s *Server) handleCSVUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 
-	userID := strings.TrimSpace(r.URL.Query().Get("user_id"))
-	if userID == "" {
-		http.Error(w, "missing user_id", http.StatusBadRequest)
+	if s.JWTManager == nil {
+		writeUploadJSON(w, http.StatusInternalServerError, map[string]string{
+			"error": "server misconfigured (jwt)",
+		})
 		return
 	}
 
+	raw := r.Header.Get("Authorization")
+	if raw == "" {
+		writeUploadJSON(w, http.StatusUnauthorized, map[string]string{
+			"error": "authorization header is required",
+		})
+		return
+	}
+	const bearer = "Bearer "
+	if !strings.HasPrefix(raw, bearer) {
+		writeUploadJSON(w, http.StatusUnauthorized, map[string]string{
+			"error": "invalid authorization scheme",
+		})
+		return
+	}
+
+	token := strings.TrimSpace(strings.TrimPrefix(raw, bearer))
+	claims, err := s.JWTManager.Verify(token)
+	if err != nil {
+		msg := "invalid or expired token"
+		if err == utils.ErrExpiredToken {
+			msg = "token expired"
+		}
+		writeUploadJSON(w, http.StatusUnauthorized, map[string]string{"error": msg})
+		return
+	}
+
+	effectiveUID, err := utils.ResolveEffectiveUserID(
+		claims,
+		r.Header.Get("X-Act-As-User"),
+	)
+	if err != nil {
+		writeUploadJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	wantStr := strings.TrimSpace(r.URL.Query().Get("user_id"))
+	wantUID, err := strconv.ParseUint(wantStr, 10, 64)
+	if err != nil || wantUID == 0 || wantUID != effectiveUID {
+		writeUploadJSON(w, http.StatusForbidden, map[string]string{
+			"error": "user_id mismatch or missing",
+		})
+		return
+	}
+
+	userID := strconv.FormatUint(effectiveUID, 10)
+
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		http.Error(w, "invalid multipart form", http.StatusBadRequest)
+		writeUploadJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "invalid multipart form",
+		})
 		return
 	}
 
 	f, _, err := r.FormFile("file")
 	if err != nil {
-		http.Error(w, "missing file", http.StatusBadRequest)
+		writeUploadJSON(w, http.StatusBadRequest, map[string]string{"error": "missing file"})
 		return
 	}
 	defer f.Close()
 
 	rows, err := parser.ParseTradesCSV(f)
 	if err != nil {
-		http.Error(w, "invalid csv", http.StatusBadRequest)
+		writeUploadJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid csv"})
 		return
 	}
 
@@ -98,6 +155,7 @@ func (s *Server) handleCSVUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status": "ok",
 		"queued": queued,
@@ -105,4 +163,3 @@ func (s *Server) handleCSVUpload(w http.ResponseWriter, r *http.Request) {
 		"failed": failed,
 	})
 }
-

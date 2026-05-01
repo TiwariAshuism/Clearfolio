@@ -33,6 +33,8 @@ type UserService interface {
 	Register(ctx context.Context, req dto.RegisterRequest) error
 	Login(ctx context.Context, req dto.LoginRequest) (*dto.AuthResponse, error)
 	UpdateProfile(ctx context.Context, userID uint64, req dto.UpdateProfileRequest) error
+	AdminListUsers(ctx context.Context, limit, offset int32) ([]model.UserSummary, int64, error)
+	AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error)
 }
 
 type userService struct {
@@ -122,7 +124,12 @@ func (s *userService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Aut
 		return nil, ErrInvalidCredentials
 	}
 
-	token, expiresIn, err := s.jwt.Generate(user.ID)
+	role := user.Role
+	if role == "" {
+		role = utils.RoleUser
+	}
+
+	token, expiresIn, err := s.jwt.Generate(user.ID, role)
 	if err != nil {
 		return nil, err
 	}
@@ -130,9 +137,33 @@ func (s *userService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Aut
 	at := time.Now().Unix()
 	s.events.PublishUserLoggedIn(ctx, user.ID, at)
 
+	r := role
 	return &dto.AuthResponse{
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   expiresIn,
+		Role:        &r,
 	}, nil
+}
+
+func (s *userService) AdminListUsers(ctx context.Context, limit, offset int32) ([]model.UserSummary, int64, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	total, err := s.userRepo.CountUsers(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	items, err := s.userRepo.ListSummaries(ctx, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+func (s *userService) AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error) {
+	return s.userRepo.GetSummaryByID(ctx, id)
 }
