@@ -1,6 +1,14 @@
 "use client";
 
 import { apiFetch, apiJson } from "@/lib/api/client";
+import {
+  wiseBtnGhost,
+  wiseCardSm,
+  wiseLink,
+  wiseSmall,
+  wiseText,
+  wiseTitle,
+} from "@/lib/design/wise";
 import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 
@@ -48,25 +56,24 @@ export default function NotificationsPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-zinc-900">Inbox</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <h1 className={wiseTitle.page}>Inbox</h1>
+        <p className={`mt-1 text-sm ${wiseText.secondary}`}>
           Alerts and messages for your account.
         </p>
       </div>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? (
+        <p className={`text-sm font-semibold ${wiseText.danger}`}>{error}</p>
+      ) : null}
 
       <ul className="space-y-2">
         {(items ?? []).map((n) => (
-          <li
-            key={n.id}
-            className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm"
-          >
+          <li key={n.id} className={`${wiseCardSm} p-4`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <p className="font-medium text-zinc-900">{n.title}</p>
-                <p className="mt-1 text-sm text-zinc-600">{n.body}</p>
-                <p className="mt-2 text-xs text-zinc-400">
+                <p className={`font-semibold ${wiseText.ink}`}>{n.title}</p>
+                <p className={`mt-1 text-sm ${wiseText.secondary}`}>{n.body}</p>
+                <p className={`mt-2 ${wiseSmall}`}>
                   {n.type} · {n.status} ·{" "}
                   {new Date(n.created_at).toLocaleString()}
                 </p>
@@ -74,7 +81,7 @@ export default function NotificationsPage() {
               <button
                 type="button"
                 onClick={() => void markOpen(n.id)}
-                className="shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                className={`${wiseBtnGhost} shrink-0 border border-[rgba(14,15,12,0.12)] bg-white text-xs`}
               >
                 Mark read
               </button>
@@ -84,14 +91,14 @@ export default function NotificationsPage() {
       </ul>
 
       {(items ?? []).length === 0 && !error ? (
-        <p className="text-center text-sm text-zinc-500 py-8">
+        <p className={`py-8 text-center text-sm ${wiseText.muted}`}>
           No notifications yet.
         </p>
       ) : null}
 
-      <p className="text-xs text-zinc-500">
+      <p className={wiseSmall}>
         Portfolio insights may also appear under{" "}
-        <Link href="/dashboard" className="text-blue-600">
+        <Link href="/dashboard" className={wiseLink}>
           Home
         </Link>
         .

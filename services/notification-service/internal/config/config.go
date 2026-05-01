@@ -75,5 +75,11 @@ func LoadConfig() (Config, error) {
 		)
 	}
 
+	if strings.TrimSpace(cfg.JWTSecret) == "" {
+		return Config{}, fmt.Errorf(
+			"JWT_SECRET is required (use the same value as user-service for inbox Bearer validation)",
+		)
+	}
+
 	return cfg, nil
 }

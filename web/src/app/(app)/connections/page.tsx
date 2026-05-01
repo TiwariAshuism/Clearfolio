@@ -1,6 +1,15 @@
 "use client";
 
 import { apiFetch } from "@/lib/api/client";
+import {
+  wiseAlertInfo,
+  wiseBtnPrimary,
+  wiseCardSm,
+  wiseLabel,
+  wiseSmall,
+  wiseText,
+  wiseTitle,
+} from "@/lib/design/wise";
 import { useAuthStore } from "@/store/auth";
 import React, { useState } from "react";
 
@@ -13,7 +22,9 @@ export default function ConnectionsPage() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!file || !userId) {
-      setMsg(!userId ? "Missing user id in token — sign out and back in." : "Pick a CSV file.");
+      setMsg(
+        !userId ? "Missing user id in token — sign out and back in." : "Pick a CSV file."
+      );
       return;
     }
     setLoading(true);
@@ -39,47 +50,51 @@ export default function ConnectionsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-zinc-900">
-          Connect your data
-        </h1>
-        <p className="mt-2 text-sm text-zinc-600">
+        <h1 className={wiseTitle.page}>Connect your data</h1>
+        <p className={`mt-2 text-sm leading-relaxed ${wiseText.secondary}`}>
           Upload a trades CSV for ingestion through the gateway{" "}
-          <code className="rounded bg-zinc-100 px-1 text-xs">
+          <code className="rounded-[10px] bg-[#e8ebe6] px-1.5 py-0.5 text-xs font-mono font-semibold text-[#163300]">
             /internal/pipeline/csv/upload
           </code>
           . Your JWT must be allowed for internal routes (same as admin uploads).
         </p>
       </div>
 
-      <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-        <strong>Tip:</strong> Use the CSV format expected by your pipeline
-        service. After upload, ledger and tax may need a recompute in ops tools.
+      <div className={wiseAlertInfo}>
+        <strong className={wiseText.ink}>Tip:</strong> Use the CSV format expected
+        by your pipeline service. After upload, ledger and tax may need a recompute
+        in ops tools.
       </div>
 
       <form
         onSubmit={onSubmit}
-        className="max-w-lg space-y-4 rounded-xl border border-zinc-200 bg-white p-6"
+        className={`max-w-lg space-y-4 ${wiseCardSm} p-6`}
       >
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">
+          <label className={wiseLabel} htmlFor="csv-upload">
             CSV file
           </label>
           <input
+            id="csv-upload"
             type="file"
             accept=".csv"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="w-full text-sm"
+            className="w-full text-sm font-semibold text-[#0e0f0c] file:mr-3 file:rounded-full file:border-0 file:bg-[#9fe870] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-[#163300]"
           />
         </div>
-        <p className="text-xs text-zinc-500">
+        <p className={wiseSmall}>
           Target user id (from your session):{" "}
-          <span className="font-mono">{userId ?? "—"}</span>
+          <span className="font-mono text-[#163300]">{userId ?? "—"}</span>
         </p>
-        {msg ? <p className="text-sm text-zinc-700">{msg}</p> : null}
+        {msg ? (
+          <p className={`text-sm font-semibold ${wiseText.secondary}`} role="status">
+            {msg}
+          </p>
+        ) : null}
         <button
           type="submit"
           disabled={loading || !file || !userId}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          className={`${wiseBtnPrimary} text-sm`}
         >
           {loading ? "Uploading…" : "Upload CSV"}
         </button>

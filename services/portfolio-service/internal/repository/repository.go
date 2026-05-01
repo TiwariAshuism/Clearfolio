@@ -192,6 +192,47 @@ type HistoryRow struct {
 	TotalPNLPaise      int64
 }
 
+// LatestSnapshotCreatedAt returns the most recent snapshot time for a user, if any.
+func (r *Repository) LatestSnapshotCreatedAt(
+	ctx context.Context,
+	userID string,
+) (time.Time, bool, error) {
+	var t time.Time
+	err := r.pool.QueryRow(ctx, `
+		SELECT created_at FROM portfolio_snapshots
+		WHERE user_id = $1
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, userID).Scan(&t)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return time.Time{}, false, nil
+		}
+		return time.Time{}, false, err
+	}
+	return t.UTC(), true, nil
+}
+
+// InsertSnapshotCommitted persists one portfolio totals row (outside an existing tx).
+func (r *Repository) InsertSnapshotCommitted(
+	ctx context.Context,
+	userID string,
+	totalValuePaise int64,
+	totalInvestedPaise int64,
+	totalPNLPaise int64,
+	prices map[string]float64,
+) error {
+	now := time.Now().UTC()
+	payload, _ := json.Marshal(prices)
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO portfolio_snapshots (
+			id, user_id, total_value_paise, total_invested_paise,
+			total_unrealized_pnl_paise, prices, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+	`, uuid.New(), userID, totalValuePaise, totalInvestedPaise, totalPNLPaise, payload, now)
+	return err
+}
+
 func (r *Repository) ListHistory(ctx context.Context, userID string, limit int) ([]HistoryRow, error) {
 	if limit <= 0 || limit > 2000 {
 		limit = 200

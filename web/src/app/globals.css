@@ -1,22 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --brand: #2563eb;
-  --brand-hover: #1d4ed8;
-  --surface: #fafafa;
-  --card: #ffffff;
-  --ring: rgba(37, 99, 235, 0.35);
+  --wise-ink: #0e0f0c;
+  --wise-lime: #9fe870;
+  --wise-lime-ink: #163300;
+  --wise-muted: #868685;
+  --wise-secondary: #454745;
+  --wise-surface: #e8ebe6;
+  --selection-bg: rgba(159, 232, 112, 0.35);
 }
 
 body {
-  @apply bg-zinc-50 text-zinc-900 antialiased;
+  @apply bg-white antialiased text-[#0e0f0c];
+  font-feature-settings: "calt" on;
 }
 
 ::selection {
-  background-color: rgba(37, 99, 235, 0.18);
+  background-color: var(--selection-bg);
 }
 
-/* Smooth scrolling for in-page anchors */
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;

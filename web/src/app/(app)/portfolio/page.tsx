@@ -2,6 +2,17 @@
 
 import { apiJson } from "@/lib/api/client";
 import type { PortfolioSummaryPayload } from "@/lib/api/portfolioTypes";
+import {
+  wiseAlertError,
+  wiseCaption,
+  wiseCardSm,
+  wiseLink,
+  wiseSmall,
+  wiseTableHead,
+  wiseTableWrap,
+  wiseText,
+  wiseTitle,
+} from "@/lib/design/wise";
 import { fmtINR } from "@/lib/format/inr";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
@@ -30,20 +41,24 @@ export default function PortfolioPage() {
   }, []);
 
   if (loading) {
-    return <p className="text-zinc-500">Loading portfolio…</p>;
+    return (
+      <p className={`text-sm font-semibold ${wiseText.muted}`}>
+        Loading portfolio…
+      </p>
+    );
   }
   if (error) {
-    return <p className="text-red-600">{error}</p>;
+    return <p className={wiseAlertError}>{error}</p>;
   }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Portfolio</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <h1 className={wiseTitle.page}>Portfolio</h1>
+          <p className={`mt-1 text-sm ${wiseText.secondary}`}>
             Holdings &amp; unrealized P&amp;L ·{" "}
-            <Link href="/portfolio/history" className="text-blue-600">
+            <Link href="/portfolio/history" className={wiseLink}>
               History chart
             </Link>
           </p>
@@ -51,29 +66,35 @@ export default function PortfolioPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <div className="text-xs uppercase text-zinc-500">Total value</div>
-          <div className="text-lg font-semibold">
+        <div className={`${wiseCardSm} p-4`}>
+          <div className={`${wiseCaption} uppercase tracking-wide`}>
+            Total value
+          </div>
+          <div className={`mt-2 text-lg font-semibold tabular-nums ${wiseText.ink}`}>
             ₹{fmtINR(data?.total_value_inr ?? 0)}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <div className="text-xs uppercase text-zinc-500">Invested</div>
-          <div className="text-lg font-semibold">
+        <div className={`${wiseCardSm} p-4`}>
+          <div className={`${wiseCaption} uppercase tracking-wide`}>
+            Invested
+          </div>
+          <div className={`mt-2 text-lg font-semibold tabular-nums ${wiseText.ink}`}>
             ₹{fmtINR(data?.total_invested_inr ?? 0)}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <div className="text-xs uppercase text-zinc-500">Unrealized P&amp;L</div>
-          <div className="text-lg font-semibold">
+        <div className={`${wiseCardSm} p-4`}>
+          <div className={`${wiseCaption} uppercase tracking-wide`}>
+            Unrealized P&amp;L
+          </div>
+          <div className={`mt-2 text-lg font-semibold tabular-nums ${wiseText.ink}`}>
             ₹{fmtINR(data?.total_pnl_inr ?? 0)}
           </div>
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
+      <div className={`${wiseTableWrap}`}>
         <table className="w-full min-w-[640px] text-left text-sm">
-          <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500">
+          <thead className={wiseTableHead}>
             <tr>
               <th className="px-4 py-3">Asset</th>
               <th className="px-4 py-3">Qty</th>
@@ -83,17 +104,25 @@ export default function PortfolioPage() {
               <th className="px-4 py-3">P&amp;L</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100">
+          <tbody className="divide-y divide-[rgba(14,15,12,0.08)]">
             {(data?.assets ?? []).map((a) => (
               <tr key={a.asset}>
-                <td className="px-4 py-3 font-medium">{a.asset}</td>
-                <td className="px-4 py-3">{a.quantity}</td>
-                <td className="px-4 py-3">₹{fmtINR(a.avg_price_inr)}</td>
-                <td className="px-4 py-3">₹{fmtINR(a.current_price_inr)}</td>
-                <td className="px-4 py-3">₹{fmtINR(a.value_inr)}</td>
-                <td className="px-4 py-3">
+                <td className={`px-4 py-3 font-semibold ${wiseText.ink}`}>
+                  {a.asset}
+                </td>
+                <td className={`px-4 py-3 ${wiseText.secondary}`}>{a.quantity}</td>
+                <td className={`px-4 py-3 tabular-nums ${wiseText.secondary}`}>
+                  ₹{fmtINR(a.avg_price_inr)}
+                </td>
+                <td className={`px-4 py-3 tabular-nums ${wiseText.secondary}`}>
+                  ₹{fmtINR(a.current_price_inr)}
+                </td>
+                <td className={`px-4 py-3 tabular-nums ${wiseText.secondary}`}>
+                  ₹{fmtINR(a.value_inr)}
+                </td>
+                <td className={`px-4 py-3 tabular-nums ${wiseText.secondary}`}>
                   ₹{fmtINR(a.unrealized_pnl_inr)}{" "}
-                  <span className="text-xs text-zinc-500">
+                  <span className={`text-xs ${wiseText.muted}`}>
                     ({a.unrealized_pnl_pct.toFixed(1)}%)
                   </span>
                 </td>
@@ -102,9 +131,9 @@ export default function PortfolioPage() {
           </tbody>
         </table>
         {(data?.assets ?? []).length === 0 ? (
-          <p className="p-6 text-center text-sm text-zinc-500">
+          <p className={`p-6 text-center text-sm ${wiseText.muted}`}>
             No positions yet.{" "}
-            <Link href="/connections" className="text-blue-600">
+            <Link href="/connections" className={wiseLink}>
               Connect data
             </Link>
           </p>
@@ -112,7 +141,7 @@ export default function PortfolioPage() {
       </div>
 
       {data?.as_of ? (
-        <p className="text-xs text-zinc-400">As of {data.as_of}</p>
+        <p className={wiseSmall}>As of {data.as_of}</p>
       ) : null}
     </div>
   );

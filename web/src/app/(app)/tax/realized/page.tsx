@@ -1,6 +1,14 @@
 "use client";
 
 import { apiJson } from "@/lib/api/client";
+import {
+  wiseAlertWarn,
+  wiseLink,
+  wiseTableHead,
+  wiseTableWrap,
+  wiseText,
+  wiseTitle,
+} from "@/lib/design/wise";
 import { fmtINR } from "@/lib/format/inr";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
@@ -41,25 +49,25 @@ export default function TaxRealizedPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-zinc-900">
-          Realized gains
-        </h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          <Link href="/tax" className="text-blue-600">
+        <h1 className={wiseTitle.page}>Realized gains</h1>
+        <p className={`mt-1 text-sm ${wiseText.secondary}`}>
+          <Link href="/tax" className={wiseLink}>
             ← Tax home
           </Link>
         </p>
       </div>
 
-      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+      <p className={`text-xs ${wiseAlertWarn}`}>
         Informational only — not filing advice.
       </p>
 
-      {error ? <p className="text-red-600">{error}</p> : null}
+      {error ? (
+        <p className={`font-semibold ${wiseText.danger}`}>{error}</p>
+      ) : null}
 
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
+      <div className={wiseTableWrap}>
         <table className="w-full min-w-[720px] text-sm">
-          <thead className="border-b bg-zinc-50 text-xs uppercase text-zinc-500">
+          <thead className={wiseTableHead}>
             <tr>
               <th className="px-3 py-2 text-left">Asset</th>
               <th className="px-3 py-2 text-right">Gain</th>
@@ -68,20 +76,22 @@ export default function TaxRealizedPage() {
               <th className="px-3 py-2 text-left">Sell</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100">
+          <tbody className="divide-y divide-[rgba(14,15,12,0.08)]">
             {(items ?? []).map((r, i) => (
               <tr key={`${r.SellOccurredAt}-${i}`}>
-                <td className="px-3 py-2 font-medium">{r.Asset}</td>
-                <td className="px-3 py-2 text-right">
+                <td className={`px-3 py-2 font-semibold ${wiseText.ink}`}>
+                  {r.Asset}
+                </td>
+                <td className={`px-3 py-2 text-right tabular-nums ${wiseText.secondary}`}>
                   ₹{fmtINR(r.ProfitPaise / 100)}
                 </td>
-                <td className="px-3 py-2 text-right">
+                <td className={`px-3 py-2 text-right tabular-nums ${wiseText.secondary}`}>
                   ₹{fmtINR(r.TaxPaise / 100)}
                 </td>
-                <td className="px-3 py-2 text-right">
+                <td className={`px-3 py-2 text-right tabular-nums ${wiseText.secondary}`}>
                   ₹{fmtINR(r.TDSPaise / 100)}
                 </td>
-                <td className="px-3 py-2 text-xs text-zinc-600">
+                <td className={`px-3 py-2 text-xs ${wiseText.secondary}`}>
                   {new Date(r.SellOccurredAt).toLocaleString()}
                 </td>
               </tr>

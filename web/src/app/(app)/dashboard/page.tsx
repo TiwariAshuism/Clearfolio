@@ -2,6 +2,18 @@
 
 import { apiJson } from "@/lib/api/client";
 import type { PortfolioSummaryPayload } from "@/lib/api/portfolioTypes";
+import {
+  wiseAlertError,
+  wiseBodyMuted,
+  wiseCaption,
+  wiseCardSm,
+  wiseLink,
+  wisePage,
+  wisePageIntro,
+  wiseSmall,
+  wiseText,
+  wiseTitle,
+} from "@/lib/design/wise";
 import { fmtINR } from "@/lib/format/inr";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
@@ -13,6 +25,9 @@ type Insight = {
   is_read: boolean;
   created_at: string;
 };
+
+const statCard =
+  `${wiseCardSm} block p-5 transition-transform duration-150 hover:scale-[1.02] hover:border-[rgba(159,232,112,0.45)]`;
 
 export default function DashboardPage() {
   const [portfolio, setPortfolio] = useState<PortfolioSummaryPayload | null>(
@@ -52,113 +67,103 @@ export default function DashboardPage() {
 
   const unread = (insights ?? []).filter((i) => !i.is_read).length;
 
-  const statCard =
-    "group relative overflow-hidden rounded-2xl border border-zinc-200/90 bg-white p-5 shadow-[0_12px_40px_-28px_rgba(15,23,42,0.35)] ring-1 ring-black/[0.03] transition hover:border-blue-300/80 hover:shadow-[0_18px_50px_-28px_rgba(37,99,235,0.35)]";
-
   return (
-    <div className="space-y-8 md:space-y-10">
-      <div className="relative overflow-hidden rounded-2xl border border-zinc-200/90 bg-gradient-to-br from-white via-white to-blue-50/60 p-6 shadow-[0_12px_40px_-28px_rgba(15,23,42,0.2)] ring-1 ring-black/[0.04] md:p-8">
-        <div className="absolute -right-16 -top-16 h-40 w-40 rounded-full bg-blue-500/10 blur-3xl" aria-hidden />
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 md:text-3xl">
-          Home
-        </h1>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-zinc-600 md:text-base">
-          Portfolio snapshot, alerts, and tax hints — pick up where you left off.
+    <div className={wisePage}>
+      <div className={wisePageIntro}>
+        <h1 className={wiseTitle.page}>Home</h1>
+        <p className={`mt-2 max-w-xl ${wiseBodyMuted}`}>
+          Portfolio snapshot, alerts, and tax hints — pick up where you left
+          off.
         </p>
       </div>
 
       {err ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className={wiseAlertError} role="alert">
           {err}
         </div>
       ) : null}
 
       <section className="grid gap-4 sm:grid-cols-3">
         <Link href="/portfolio" className={statCard}>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+          <div className={`${wiseCaption} uppercase tracking-wide`}>
             Portfolio value
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-            {portfolio
-              ? `₹${fmtINR(portfolio.total_value_inr)}`
-              : "—"}
+          <div
+            className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${wiseText.ink} [font-feature-settings:'calt'_on]`}
+          >
+            {portfolio ? `₹${fmtINR(portfolio.total_value_inr)}` : "—"}
           </div>
-          <div className="mt-2 text-xs font-medium text-zinc-500">
+          <div className={`mt-2 ${wiseSmall}`}>
             P&amp;L ₹
-            <span className="tabular-nums text-zinc-700">
+            <span className={`tabular-nums ${wiseText.secondary}`}>
               {portfolio ? fmtINR(portfolio.total_pnl_inr) : "—"}
             </span>
           </div>
         </Link>
         <Link href="/tax" className={statCard}>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+          <div className={`${wiseCaption} uppercase tracking-wide`}>
             Tax (FY {new Date().getFullYear()}, est.)
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-            {taxYear
-              ? `₹${fmtINR(taxYear.total_tax / 100)}`
-              : "—"}
+          <div
+            className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${wiseText.ink} [font-feature-settings:'calt'_on]`}
+          >
+            {taxYear ? `₹${fmtINR(taxYear.total_tax / 100)}` : "—"}
           </div>
-          <div className="mt-2 text-xs text-zinc-500">
+          <div className={`mt-2 ${wiseSmall}`}>
             Profit ₹
-            <span className="tabular-nums font-medium text-zinc-700">
+            <span className={`tabular-nums font-semibold ${wiseText.secondary}`}>
               {taxYear ? fmtINR(taxYear.total_profit / 100) : "—"}
             </span>
-            <span className="mt-1 block text-[11px] font-normal text-zinc-400">
+            <span className={`mt-1 block text-[11px] font-normal ${wiseText.muted}`}>
               Informational only
             </span>
           </div>
         </Link>
         <Link href="/notifications" className={statCard}>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-            Inbox
-          </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+          <div className={`${wiseCaption} uppercase tracking-wide`}>Inbox</div>
+          <div
+            className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${wiseText.ink} [font-feature-settings:'calt'_on]`}
+          >
             {unread}
           </div>
-          <div className="mt-2 text-xs font-medium text-zinc-500">
-            Unread alerts
-          </div>
+          <div className={`mt-2 ${wiseSmall}`}>Unread alerts</div>
         </Link>
       </section>
 
-      <section className="rounded-2xl border border-zinc-200/90 bg-white p-5 shadow-[0_12px_40px_-28px_rgba(15,23,42,0.2)] ring-1 ring-black/[0.03] md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
-          <h2 className="text-lg font-semibold tracking-tight text-zinc-900">
-            Insights
-          </h2>
-          <Link
-            href="/portfolio/history"
-            className="text-sm font-medium text-blue-600 underline-offset-4 hover:text-blue-700 hover:underline"
-          >
+      <section
+        className={`rounded-[30px] border border-[rgba(14,15,12,0.12)] bg-white p-5 shadow-[rgba(14,15,12,0.12)_0px_0px_0px_1px] md:p-6`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(14,15,12,0.08)] pb-4">
+          <h2 className={wiseTitle.card}>Insights</h2>
+          <Link href="/portfolio/history" className={`text-sm ${wiseLink}`}>
             Trade history
           </Link>
         </div>
-        <ul className="divide-y divide-zinc-100">
+        <ul className="divide-y divide-[rgba(14,15,12,0.08)]">
           {(insights ?? []).slice(0, 5).map((i) => (
             <li key={i.id} className="py-4 first:pt-3">
-              <p className="font-medium text-zinc-900">{i.title}</p>
-              <p className="mt-1 text-sm leading-relaxed text-zinc-600 line-clamp-2">
+              <p className={`font-semibold ${wiseText.ink}`}>{i.title}</p>
+              <p className={`mt-1 line-clamp-2 text-sm leading-relaxed ${wiseText.secondary}`}>
                 {i.description}
               </p>
               {!i.is_read ? (
-                <span className="mt-2 inline-block rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-100">
+                <span className="mt-2 inline-block rounded-full bg-[#e2f6d5] px-2.5 py-0.5 text-xs font-semibold text-[#163300] ring-1 ring-[rgba(159,232,112,0.5)]">
                   New
                 </span>
               ) : null}
             </li>
           ))}
           {(insights ?? []).length === 0 ? (
-            <li className="py-10 text-center text-sm text-zinc-500">
+            <li className={`py-10 text-center text-sm ${wiseText.muted}`}>
               No insights yet.
             </li>
           ) : null}
         </ul>
       </section>
 
-      <p className="text-xs leading-relaxed text-zinc-500">
+      <p className={`${wiseSmall} max-w-prose leading-relaxed`}>
         Tax figures are estimates from the in-app engine, not filing advice.{" "}
-        <Link href="/support" className="text-blue-600">
+        <Link href="/support" className={wiseLink}>
           Disclaimers
         </Link>
       </p>

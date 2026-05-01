@@ -69,13 +69,14 @@ func Run() error {
 	)
 
 	app.GET("/api/v1/portfolio", h.GetPortfolio)
-	app.GET("/api/v1/portfolio/{asset}", h.GetAsset)
+	// Static paths must register before /{asset}, otherwise "history" / "health"
+	// are treated as asset symbols (GetAsset → entity not found).
 	app.GET("/api/v1/portfolio/history", h.GetHistory)
-
 	app.GET("/api/v1/portfolio/health", func(c *gofr.Context) (any, error) {
 		_ = json.NewEncoder(os.Stdout)
 		return map[string]string{"status": "ok"}, nil
 	})
+	app.GET("/api/v1/portfolio/{asset}", h.GetAsset)
 
 	brokers := consumer.ParseBrokers(cfg.RedpandaBrokers)
 	if len(brokers) > 0 {

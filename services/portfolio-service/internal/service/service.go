@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"math/big"
 	"time"
 
@@ -160,6 +161,7 @@ func (s *Service) ApplySell(ctx context.Context, tx pgx.Tx, userID string, asset
 func (s *Service) GetPortfolio(ctx context.Context, userID string) (*model.PortfolioSummary, error) {
 	if s.cache != nil {
 		if v, ok := s.cache.Get(ctx, userID); ok {
+			s.maybeRecordSnapshot(ctx, userID, v)
 			return v, nil
 		}
 	}
@@ -234,5 +236,36 @@ func (s *Service) GetPortfolio(ctx context.Context, userID string) (*model.Portf
 		s.cache.Set(ctx, userID, out)
 	}
 
+	s.maybeRecordSnapshot(ctx, userID, out)
+
 	return out, nil
+}
+
+// maybeRecordSnapshot appends a row to portfolio_snapshots when SNAPSHOT_INTERVAL
+// has elapsed since the last row. History charts read this table; without inserts
+// the GET /portfolio/history series stays empty.
+func (s *Service) maybeRecordSnapshot(ctx context.Context, userID string, out *model.PortfolioSummary) {
+	if s.repo == nil || s.snapEvery <= 0 || out == nil || userID == "" {
+		return
+	}
+	last, ok, err := s.repo.LatestSnapshotCreatedAt(ctx, userID)
+	if err != nil {
+		s.log.Debug("portfolio snapshot skipped (latest lookup)", "err", err)
+		return
+	}
+	if ok && time.Since(last) < s.snapEvery {
+		return
+	}
+
+	tvp := int64(math.Round(out.TotalValueINR * 100))
+	tip := int64(math.Round(out.TotalInvestedINR * 100))
+	tpp := int64(math.Round(out.TotalPNLINR * 100))
+	prices := map[string]float64{}
+	if s.prices != nil {
+		prices = s.prices.AllPrices()
+	}
+
+	if err := s.repo.InsertSnapshotCommitted(ctx, userID, tvp, tip, tpp, prices); err != nil {
+		s.log.Warn("portfolio snapshot insert failed", "user_id", userID, "err", err)
+	}
 }

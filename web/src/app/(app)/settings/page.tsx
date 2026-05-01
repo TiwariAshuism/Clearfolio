@@ -1,9 +1,20 @@
 "use client";
 
-import Link from "next/link";
-import React from "react";
+import {
+  wiseBtnDanger,
+  wiseBorder,
+  wiseRing,
+  wiseSmall,
+  wiseText,
+  wiseTitle,
+} from "@/lib/design/wise";
 import { useAuthStore } from "@/store/auth";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import React from "react";
+
+const rowLink =
+  "block px-4 py-4 text-sm font-semibold transition-colors hover:bg-[rgba(211,242,192,0.35)]";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -12,17 +23,19 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-zinc-900">Account</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <h1 className={wiseTitle.page}>Account</h1>
+        <p className={`mt-1 text-sm ${wiseText.secondary}`}>
           Profile, security, and session.
         </p>
       </div>
 
-      <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
+      <ul
+        className={`divide-y divide-[rgba(14,15,12,0.12)] overflow-hidden rounded-[20px] bg-white ${wiseBorder} ${wiseRing}`}
+      >
         <li>
           <Link
             href="/settings/profile"
-            className="block px-4 py-4 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+            className={`${rowLink} ${wiseText.ink}`}
           >
             Profile
           </Link>
@@ -30,16 +43,13 @@ export default function SettingsPage() {
         <li>
           <Link
             href="/settings/security"
-            className="block px-4 py-4 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+            className={`${rowLink} ${wiseText.ink}`}
           >
             Security
           </Link>
         </li>
         <li>
-          <Link
-            href="/support"
-            className="block px-4 py-4 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
-          >
+          <Link href="/support" className={`${rowLink} ${wiseText.ink}`}>
             Help &amp; data export
           </Link>
         </li>
@@ -51,10 +61,14 @@ export default function SettingsPage() {
           logout();
           router.replace("/signin");
         }}
-        className="rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+        className={wiseBtnDanger}
       >
         Sign out
       </button>
+
+      <p className={wiseSmall}>
+        Signed-out sessions return you to the sign-in screen.
+      </p>
     </div>
   );
 }

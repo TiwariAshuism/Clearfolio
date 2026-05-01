@@ -2,6 +2,7 @@
 
 import { apiFailureMessage } from "@/lib/api/formatApiError";
 import { resolveGatewayRequestUrl } from "@/lib/api/env";
+import { wiseAlertError, wiseLogoChipLg, wiseText } from "@/lib/design/wise";
 import {
   authCardClass,
   authSubtitleClass,
@@ -72,10 +73,7 @@ export default function SignInPage() {
   return (
     <div className={authCardClass}>
       <div className="mb-6 flex items-center gap-3">
-        <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-base font-bold text-white shadow-lg shadow-blue-600/30"
-          aria-hidden
-        >
+        <span className={wiseLogoChipLg} aria-hidden>
           C
         </span>
         <div>
@@ -117,10 +115,7 @@ export default function SignInPage() {
           />
         </div>
         {error ? (
-          <div
-            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800"
-            role="alert"
-          >
+          <div className={wiseAlertError} role="alert">
             {error}
           </div>
         ) : null}
@@ -128,7 +123,7 @@ export default function SignInPage() {
           {loading ? "Signing in…" : "Sign in"}
         </button>
       </form>
-      <p className="mt-6 text-center text-sm text-zinc-600">
+      <p className={`mt-6 text-center text-sm ${wiseText.secondary}`}>
         No account?{" "}
         <Link href="/signup" className={linkMutedClass}>
           Create one

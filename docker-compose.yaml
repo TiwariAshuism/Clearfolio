@@ -265,6 +265,10 @@ services:
       - DB_MIN_CONNS=2
       - KAFKA_BROKERS=redpanda:29092
       - CONSUMER_GROUP=notification-service
+      # Must match user-service so Bearer tokens from login validate on inbox routes.
+      - JWT_SECRET=supersecret
+      - JWT_ISSUER=crypto-app
+      - JWT_AUDIENCE=
     depends_on:
       postgres:
         condition: service_healthy

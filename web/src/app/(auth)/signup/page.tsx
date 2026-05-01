@@ -3,6 +3,12 @@
 import { apiFailureMessage } from "@/lib/api/formatApiError";
 import { resolveGatewayRequestUrl } from "@/lib/api/env";
 import {
+  wiseAlertError,
+  wiseLogoChipLg,
+  wiseSmall,
+  wiseText,
+} from "@/lib/design/wise";
+import {
   authCardClass,
   authSubtitleClass,
   authTitleClass,
@@ -58,10 +64,7 @@ export default function SignUpPage() {
   return (
     <div className={authCardClass}>
       <div className="mb-6 flex items-center gap-3">
-        <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-base font-bold text-white shadow-lg shadow-blue-600/30"
-          aria-hidden
-        >
+        <span className={wiseLogoChipLg} aria-hidden>
           C
         </span>
         <div>
@@ -102,15 +105,12 @@ export default function SignUpPage() {
             className={inputClass}
             placeholder="At least 4 characters"
           />
-          <p className="mt-1.5 text-xs text-zinc-500">
+          <p className={`mt-1.5 ${wiseSmall}`}>
             Use at least 4 characters. Choose something unique in production.
           </p>
         </div>
         {error ? (
-          <div
-            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800"
-            role="alert"
-          >
+          <div className={wiseAlertError} role="alert">
             {error}
           </div>
         ) : null}
@@ -118,7 +118,7 @@ export default function SignUpPage() {
           {loading ? "Creating…" : "Register"}
         </button>
       </form>
-      <p className="mt-6 text-center text-sm text-zinc-600">
+      <p className={`mt-6 text-center text-sm ${wiseText.secondary}`}>
         Have an account?{" "}
         <Link href="/signin" className={linkMutedClass}>
           Sign in
