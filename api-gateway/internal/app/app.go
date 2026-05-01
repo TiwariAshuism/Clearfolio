@@ -75,7 +75,7 @@ func Run() error {
 	router.Use(corsFromEnv())
 
 	// Edge guardrails: avoid overload during launch bursts.
-	router.Use(requestTimeout(15 * time.Second))
+	router.Use(requestTimeout(60 * time.Second))
 	router.Use(requestMetrics(reqsTotal, reqDuration))
 	router.Use(rateLimitByPrefix(map[string]rateLimitConfig{
 		"/api/v1/auth":        {RPS: 25, Burst: 50},

@@ -1,6 +1,7 @@
 "use client";
 
 import { DataTable } from "@/components/shared/DataTable";
+import { Pagination } from "@/components/shared/Pagination";
 import Badge from "@/components/ui/badge/Badge";
 import { apiJson } from "@/lib/api/client";
 import React, { useEffect, useState } from "react";
@@ -16,25 +17,24 @@ export default function OpsUsersPage() {
   const [data, setData] = useState<User[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [limit] = useState(10);
+  const [offset, setOffset] = useState(0);
+
+  const fetchUsers = async (currentOffset: number) => {
+    try {
+      setLoading(true);
+      const res = await apiJson<User[]>(`/api/v1/admin/users?limit=${limit}&offset=${currentOffset}`);
+      setData(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        const res = await apiJson<User[]>("/api/v1/admin/users?limit=50&offset=0");
-        if (!cancelled) setData(res);
-      } catch (e) {
-        if (!cancelled)
-          setError(e instanceof Error ? e.message : "Request failed");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    fetchUsers(offset);
+  }, [offset]);
 
   const columns = [
     { header: "ID", render: (u: User) => u.id },
@@ -56,13 +56,21 @@ export default function OpsUsersPage() {
       <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
         Users (admin API)
       </h1>
-      <DataTable
-        data={data}
-        columns={columns}
-        loading={loading}
-        error={error}
-        emptyMessage="No users found"
-      />
+      <div className="space-y-0">
+        <DataTable
+          data={data}
+          columns={columns}
+          loading={loading}
+          error={error}
+          emptyMessage="No users found"
+        />
+        <Pagination
+          limit={limit}
+          offset={offset}
+          onPageChange={setOffset}
+          hasMore={(data?.length || 0) === limit}
+        />
+      </div>
     </div>
   );
 }
