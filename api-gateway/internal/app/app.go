@@ -155,10 +155,15 @@ func Run() error {
 	})
 
 	// Gateway-owned admin audit log API (centralized).
-	// Register BEFORE the /api/v1/admin/*path reverse proxy route.
 	router.GET("/api/v1/admin/audit-logs", adminJWTRequired(jwtMgr), adminAuditLogsHandler(auditPool))
 
-	router.Any("/api/v1/admin/*path", func(c *gin.Context) {
+	// NOTE: Gin cannot register both `/api/v1/admin/*path` and
+	// `/api/v1/admin/audit-logs` because the wildcard conflicts with the static
+	// segment. Proxy only the currently supported admin routes explicitly.
+	router.Any("/api/v1/admin/users", func(c *gin.Context) {
+		userProxy.ServeHTTP(c.Writer, c.Request)
+	})
+	router.Any("/api/v1/admin/users/*path", func(c *gin.Context) {
 		userProxy.ServeHTTP(c.Writer, c.Request)
 	})
 

@@ -16,6 +16,25 @@ export default function SignUpForm() {
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  function extractErrorMessage(raw: unknown): string {
+    if (raw instanceof Error) return raw.message;
+    if (typeof raw === "string") return raw;
+    if (raw && typeof raw === "object") {
+      const anyRaw = raw as any;
+      if (typeof anyRaw.message === "string") return anyRaw.message;
+      if (typeof anyRaw.error === "string") return anyRaw.error;
+      if (anyRaw.error && typeof anyRaw.error === "object") {
+        if (typeof anyRaw.error.message === "string") return anyRaw.error.message;
+      }
+      try {
+        return JSON.stringify(raw);
+      } catch {
+        return "Request failed";
+      }
+    }
+    return "Request failed";
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -43,13 +62,14 @@ export default function SignUpForm() {
       }
 
       if (!res.ok) {
-        throw new Error(body.error ?? `Register failed (${res.status})`);
+        const msg = body.error ?? `Register failed (${res.status})`;
+        throw new Error(extractErrorMessage(msg));
       }
 
       setSuccess(body.message ?? "Registered. You can sign in now.");
       router.push("/signin");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Register failed");
+      setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }

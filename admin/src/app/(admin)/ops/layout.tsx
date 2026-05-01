@@ -17,6 +17,7 @@ export default function OpsLayout({
   const token = useAuthStore((s) => s.token);
   const role = useAuthStore((s) => s.role);
   const actAsUser = useAuthStore((s) => s.actAsUser);
+  const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const setActAsUser = useAuthStore((s) => s.setActAsUser);
   const logout = useAuthStore((s) => s.logout);
   const [draftActAs, setDraftActAs] = useState(actAsUser);
@@ -29,14 +30,16 @@ export default function OpsLayout({
   }, [actAsUser]);
 
   useEffect(() => {
+    // Avoid redirecting before persisted auth hydrates from sessionStorage.
+    if (!hasHydrated) return;
     if (!token) {
       router.replace("/signin");
       return;
     }
     setReady(true);
-  }, [token, router]);
+  }, [token, hasHydrated, router]);
 
-  if (!token || !ready) {
+  if (!hasHydrated || !token || !ready) {
     return (
       <div className="rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
         Checking session…

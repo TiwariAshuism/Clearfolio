@@ -7,11 +7,13 @@ type AuthState = {
   token: string | null;
   role: string | null;
   actAsUser: string;
+  hasHydrated: boolean;
 };
 
 type AuthActions = {
   setSession: (token: string, role?: string | null) => void;
   setActAsUser: (userId: string) => void;
+  setHasHydrated: (v: boolean) => void;
   logout: () => void;
 };
 
@@ -28,9 +30,11 @@ export const useAuthStore = create<AuthStore>()(
       token: null,
       role: null,
       actAsUser: "",
+      hasHydrated: false,
 
       setSession: (token, role) => set({ token, role: role ?? null }),
       setActAsUser: (userId) => set({ actAsUser: userId.trim() }),
+      setHasHydrated: (v) => set({ hasHydrated: v }),
       logout: () => set({ token: null, role: null, actAsUser: "" }),
     }),
     {
@@ -41,6 +45,9 @@ export const useAuthStore = create<AuthStore>()(
         role: s.role,
         actAsUser: s.actAsUser,
       }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     }
   )
 );

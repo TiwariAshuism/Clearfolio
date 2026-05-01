@@ -16,6 +16,25 @@ export default function SignInForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  function extractErrorMessage(raw: unknown): string {
+    if (raw instanceof Error) return raw.message;
+    if (typeof raw === "string") return raw;
+    if (raw && typeof raw === "object") {
+      const anyRaw = raw as any;
+      if (typeof anyRaw.message === "string") return anyRaw.message;
+      if (typeof anyRaw.error === "string") return anyRaw.error;
+      if (anyRaw.error && typeof anyRaw.error === "object") {
+        if (typeof anyRaw.error.message === "string") return anyRaw.error.message;
+      }
+      try {
+        return JSON.stringify(raw);
+      } catch {
+        return "Login failed";
+      }
+    }
+    return "Login failed";
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -27,26 +46,34 @@ export default function SignInForm() {
         body: JSON.stringify({ email, password }),
       });
       const text = await res.text();
-      let body: { access_token?: string; role?: string } = {};
+      let body: any = {};
       if (text) {
         try {
-          body = JSON.parse(text) as typeof body;
+          body = JSON.parse(text) as any;
         } catch {
           body = {};
         }
       }
       if (!res.ok) {
-        throw new Error(
-          (body as { error?: string }).error ?? `Login failed (${res.status})`
-        );
+        const msg =
+          (body as any)?.error ??
+          (body as any)?.message ??
+          `Login failed (${res.status})`;
+        throw new Error(extractErrorMessage(msg));
       }
-      if (!body.access_token) {
+
+      // gofr responses may wrap payload as `{ data: {...}, error: ... }`.
+      const accessToken: string | undefined =
+        body?.access_token ?? body?.data?.access_token;
+      const role: string | null | undefined = body?.role ?? body?.data?.role;
+
+      if (!accessToken) {
         throw new Error("Missing access_token in response");
       }
-      setSession(body.access_token, body.role ?? null);
+      setSession(accessToken, role ?? null);
       router.push("/ops");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
