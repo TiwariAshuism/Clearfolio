@@ -33,6 +33,7 @@ const navItems: NavItem[] = [
     subItems: [
       { name: "Ops overview", path: "/ops", pro: false },
       { name: "Users", path: "/ops/users", pro: false },
+      { name: "Audit Logs", path: "/ops/audit-logs", pro: false },
       { name: "Tax Summary", path: "/ops/tax-summary", pro: false },
       { name: "Schedule VDA", path: "/ops/tax-summary/schedule-vda", pro: false },
       { name: "Income Events", path: "/ops/tax-summary/income-events", pro: false },
@@ -43,6 +44,7 @@ const navItems: NavItem[] = [
       { name: "Books Entries", path: "/ops/ledger/entries", pro: false },
       { name: "Cashflow", path: "/ops/ledger/cashflow", pro: false },
       { name: "Daily Summary", path: "/ops/ledger/daily", pro: false },
+      { name: "Ledger Ingest", path: "/ops/ledger/ingest", pro: false },
       { name: "Pipeline Health", path: "/ops/pipeline", pro: false },
       { name: "Pipeline Upload", path: "/ops/pipeline/upload", pro: false },
       { name: "Binance Ingest", path: "/ops/pipeline/binance", pro: false },
