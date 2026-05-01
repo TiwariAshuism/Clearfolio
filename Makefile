@@ -1,5 +1,8 @@
 # Makefile for Crypto App
 
+# Repo root (works when make is invoked from another directory)
+REPO_ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+
 # Variables
 DOCKER_COMPOSE = docker-compose
 GO = go
@@ -7,24 +10,35 @@ SERVICES_DIR = services
 USER_SERVICE = github.com/ashutoshkumar/crypto-app/services/user-service
 API_GATEWAY = github.com/ashutoshkumar/crypto-app/api-gateway
 
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
+PYTHON ?= python3
+endif
+
+# Postgres inside compose (defaults match docker-compose.yaml). Override:
+#   make seed-db DB_USER=postgres DB_NAME=mydb
+DB_USER ?= user
+DB_NAME ?= crypto_db
+
 .PHONY: all
 all: build
 
 # Infrastructure commands
 .PHONY: up
 up:
-	$(DOCKER_COMPOSE) up -d
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) up -d
 
 .PHONY: down
 down:
-	$(DOCKER_COMPOSE) down
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) down
 
 .PHONY: restart
 restart: down up
 
 .PHONY: logs
 logs:
-	$(DOCKER_COMPOSE) logs -f
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) logs -f
 
 .PHONY: infra-setup
 infra-setup:
@@ -33,20 +47,41 @@ infra-setup:
 .PHONY: migrate
 migrate:
 ifeq ($(OS),Windows_NT)
-	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/migrate.ps1
+	cd "$(REPO_ROOT)" && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/migrate.ps1
 else
-	bash scripts/migrate.sh
+	cd "$(REPO_ROOT)" && bash scripts/migrate.sh
 endif
 
+# docker-compose build → up -d → SQL migrations (Postgres must be up)
+.PHONY: stack
+stack:
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) build
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) up -d
+	$(MAKE) migrate
+
 .PHONY: generate-data
+ifeq ($(OS),Windows_NT)
 generate-data:
-	python3 scripts/generate_test_data.py
-	cp test_trades_1000.json services/ledger-service/testdata/
+	powershell -NoProfile -ExecutionPolicy Bypass -Command "& { Set-Location '$(REPO_ROOT)'; & '$(PYTHON)' 'scripts/generate_test_data.py'; New-Item -ItemType Directory -Force -Path 'services/ledger-service/testdata' | Out-Null; Copy-Item -Force 'test_trades_1000.json' 'services/ledger-service/testdata/' }"
+else
+generate-data:
+	cd "$(REPO_ROOT)" && $(PYTHON) scripts/generate_test_data.py && mkdir -p services/ledger-service/testdata && cp -f test_trades_1000.json services/ledger-service/testdata/
+endif
 
 .PHONY: seed-db
 seed-db:
-	@echo "Seeding database with generated test data..."
-	$(DOCKER_COMPOSE) exec -T postgres psql -U $${DB_USER:-user} -d $${DB_NAME:-crypto_db} -f - < seed_data.sql
+	@echo "Seeding database from $(REPO_ROOT)seed_data.sql ..."
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) exec -T postgres psql -U $(DB_USER) -d $(DB_NAME) -f - < seed_data.sql
+
+# Regenerate SQL + JSON from scripts/generate_test_data.py, then load seed_data.sql into Postgres
+.PHONY: seed-all
+seed-all: generate-data seed-db
+
+.PHONY: test-generated-data
+test-generated-data: generate-data
+	cd "$(REPO_ROOT)/services/tax-service" && $(GO) test ./...
+	cd "$(REPO_ROOT)/services/ledger-service" && $(GO) test ./...
+	cd "$(REPO_ROOT)/services/portfolio-service" && $(GO) test ./...
 
 .PHONY: codegen
 codegen:
@@ -67,7 +102,7 @@ codegen-proto:
 # Build commands
 .PHONY: build
 build:
-	$(DOCKER_COMPOSE) build
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) build
 
 .PHONY: build-local
 build-local:
@@ -116,7 +151,7 @@ fmt:
 .PHONY: clean
 clean:
 	rm -rf bin/
-	$(DOCKER_COMPOSE) down -v
+	cd "$(REPO_ROOT)" && $(DOCKER_COMPOSE) down -v
 
 # Help command
 .PHONY: help
@@ -129,9 +164,12 @@ help:
 	@echo "  restart       Restart infrastructure"
 	@echo "  logs          Follow infrastructure logs"
 	@echo "  infra-setup   Create .env and start postgres/redis/redpanda"
-	@echo "  migrate       Apply SQL migrations inside postgres"
-	@echo "  generate-data Run the Python script to generate 1000 user trade dataset"
-	@echo "  seed-db       Populate the database with the generated test data"
+	@echo "  migrate       Apply SQL migrations inside postgres (compose running)"
+	@echo "  stack         compose build, compose up -d, then migrate"
+	@echo "  generate-data Run scripts/generate_test_data.py → seed_data.sql + test_trades_1000.json (and ledger testdata copy)"
+	@echo "  seed-db       Load repo-root seed_data.sql (DB_USER=$(DB_USER) DB_NAME=$(DB_NAME); override on cmd line)"
+	@echo "  seed-all      generate-data then seed-db (full deterministic dataset in DB + JSON artifacts)"
+	@echo "  test-generated-data  Regenerate data then run tax-, ledger-, portfolio-service tests that use it"
 	@echo "  codegen       Run go generate across project modules"
 	@echo "  codegen-user  Run mocks + OpenAPI + protobuf generation for user-service"
 	@echo "  codegen-openapi  Regenerate api/dto/types_gen.go from user-service.yaml"
