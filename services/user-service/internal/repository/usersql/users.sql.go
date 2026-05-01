@@ -11,7 +11,11 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, password_hash, created_at, updated_at)
 VALUES ($1, $2, $3, $4)
-RETURNING id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'), created_at, updated_at
+RETURNING id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'),
+          is_suspended, suspended_at, COALESCE(suspended_reason, ''),
+          COALESCE(invite_token_hash, ''), invite_expires_at,
+          COALESCE(password_reset_token_hash, ''), password_reset_expires_at,
+          created_at, updated_at
 `
 
 func (q *Queries) CreateUser(ctx context.Context, email string, passwordHash string, createdAt, updatedAt time.Time) (User, error) {
@@ -23,6 +27,13 @@ func (q *Queries) CreateUser(ctx context.Context, email string, passwordHash str
 		&u.DisplayName,
 		&u.PasswordHash,
 		&u.Role,
+		&u.IsSuspended,
+		&u.SuspendedAt,
+		&u.SuspendedReason,
+		&u.InviteTokenHash,
+		&u.InviteExpiresAt,
+		&u.PasswordResetTokenHash,
+		&u.PasswordResetExpiresAt,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 	)
@@ -30,7 +41,11 @@ func (q *Queries) CreateUser(ctx context.Context, email string, passwordHash str
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'), created_at, updated_at
+SELECT id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'),
+       is_suspended, suspended_at, COALESCE(suspended_reason, ''),
+       COALESCE(invite_token_hash, ''), invite_expires_at,
+       COALESCE(password_reset_token_hash, ''), password_reset_expires_at,
+       created_at, updated_at
 FROM users
 WHERE email = $1 LIMIT 1
 `
@@ -44,6 +59,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&u.DisplayName,
 		&u.PasswordHash,
 		&u.Role,
+		&u.IsSuspended,
+		&u.SuspendedAt,
+		&u.SuspendedReason,
+		&u.InviteTokenHash,
+		&u.InviteExpiresAt,
+		&u.PasswordResetTokenHash,
+		&u.PasswordResetExpiresAt,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 	)
@@ -51,7 +73,11 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'), created_at, updated_at
+SELECT id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'),
+       is_suspended, suspended_at, COALESCE(suspended_reason, ''),
+       COALESCE(invite_token_hash, ''), invite_expires_at,
+       COALESCE(password_reset_token_hash, ''), password_reset_expires_at,
+       created_at, updated_at
 FROM users
 WHERE id = $1 LIMIT 1
 `
@@ -65,6 +91,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uint64) (User, error) {
 		&u.DisplayName,
 		&u.PasswordHash,
 		&u.Role,
+		&u.IsSuspended,
+		&u.SuspendedAt,
+		&u.SuspendedReason,
+		&u.InviteTokenHash,
+		&u.InviteExpiresAt,
+		&u.PasswordResetTokenHash,
+		&u.PasswordResetExpiresAt,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 	)
@@ -72,7 +105,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id uint64) (User, error) {
 }
 
 const listUsersSummaries = `-- name: ListUsersSummaries :many
-SELECT id, email, COALESCE(display_name, ''), COALESCE(role, 'user'), created_at, updated_at
+SELECT id, email, COALESCE(display_name, ''), COALESCE(role, 'user'),
+       is_suspended, created_at, updated_at
 FROM users
 ORDER BY id ASC
 LIMIT $1 OFFSET $2
@@ -92,6 +126,7 @@ func (q *Queries) ListUsersSummaries(ctx context.Context, limit int32, offset in
 			&s.Email,
 			&s.DisplayName,
 			&s.Role,
+			&s.IsSuspended,
 			&s.CreatedAt,
 			&s.UpdatedAt,
 		); err != nil {
@@ -114,7 +149,8 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const getUserSummaryByID = `-- name: GetUserSummaryByID :one
-SELECT id, email, COALESCE(display_name, ''), COALESCE(role, 'user'), created_at, updated_at
+SELECT id, email, COALESCE(display_name, ''), COALESCE(role, 'user'),
+       is_suspended, created_at, updated_at
 FROM users
 WHERE id = $1 LIMIT 1
 `
@@ -127,10 +163,110 @@ func (q *Queries) GetUserSummaryByID(ctx context.Context, id uint64) (UserSummar
 		&s.Email,
 		&s.DisplayName,
 		&s.Role,
+		&s.IsSuspended,
 		&s.CreatedAt,
 		&s.UpdatedAt,
 	)
 	return s, err
+}
+
+const setUserSuspension = `-- name: SetUserSuspension :exec
+UPDATE users
+SET is_suspended = $1, suspended_at = $2, suspended_reason = $3, updated_at = $4
+WHERE id = $5
+`
+
+func (q *Queries) SetUserSuspension(ctx context.Context, isSuspended bool, suspendedAt *time.Time, suspendedReason string, updatedAt time.Time, id uint64) error {
+	_, err := q.db.Exec(ctx, setUserSuspension, isSuspended, suspendedAt, suspendedReason, updatedAt, id)
+	return err
+}
+
+const setInviteToken = `-- name: SetInviteToken :exec
+UPDATE users
+SET invite_token_hash = $1, invite_expires_at = $2, updated_at = $3
+WHERE id = $4
+`
+
+func (q *Queries) SetInviteToken(ctx context.Context, inviteTokenHash string, inviteExpiresAt *time.Time, updatedAt time.Time, id uint64) error {
+	_, err := q.db.Exec(ctx, setInviteToken, inviteTokenHash, inviteExpiresAt, updatedAt, id)
+	return err
+}
+
+const consumeInviteToken = `-- name: ConsumeInviteToken :one
+UPDATE users
+SET invite_token_hash = NULL, invite_expires_at = NULL, password_hash = $1, display_name = $2, updated_at = $3
+WHERE invite_token_hash = $4 AND invite_expires_at > NOW()
+RETURNING id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'),
+          is_suspended, suspended_at, COALESCE(suspended_reason, ''),
+          COALESCE(invite_token_hash, ''), invite_expires_at,
+          COALESCE(password_reset_token_hash, ''), password_reset_expires_at,
+          created_at, updated_at
+`
+
+func (q *Queries) ConsumeInviteToken(ctx context.Context, passwordHash string, displayName string, updatedAt time.Time, inviteTokenHash string) (User, error) {
+	row := q.db.QueryRow(ctx, consumeInviteToken, passwordHash, displayName, updatedAt, inviteTokenHash)
+	var u User
+	err := row.Scan(
+		&u.ID,
+		&u.Email,
+		&u.DisplayName,
+		&u.PasswordHash,
+		&u.Role,
+		&u.IsSuspended,
+		&u.SuspendedAt,
+		&u.SuspendedReason,
+		&u.InviteTokenHash,
+		&u.InviteExpiresAt,
+		&u.PasswordResetTokenHash,
+		&u.PasswordResetExpiresAt,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+	)
+	return u, err
+}
+
+const setPasswordResetToken = `-- name: SetPasswordResetToken :exec
+UPDATE users
+SET password_reset_token_hash = $1, password_reset_expires_at = $2, updated_at = $3
+WHERE id = $4
+`
+
+func (q *Queries) SetPasswordResetToken(ctx context.Context, passwordResetTokenHash string, passwordResetExpiresAt *time.Time, updatedAt time.Time, id uint64) error {
+	_, err := q.db.Exec(ctx, setPasswordResetToken, passwordResetTokenHash, passwordResetExpiresAt, updatedAt, id)
+	return err
+}
+
+const consumePasswordResetToken = `-- name: ConsumePasswordResetToken :one
+UPDATE users
+SET password_reset_token_hash = NULL, password_reset_expires_at = NULL, password_hash = $1, updated_at = $2
+WHERE password_reset_token_hash = $3 AND password_reset_expires_at > NOW()
+RETURNING id, email, COALESCE(display_name, ''), password_hash, COALESCE(role, 'user'),
+          is_suspended, suspended_at, COALESCE(suspended_reason, ''),
+          COALESCE(invite_token_hash, ''), invite_expires_at,
+          COALESCE(password_reset_token_hash, ''), password_reset_expires_at,
+          created_at, updated_at
+`
+
+func (q *Queries) ConsumePasswordResetToken(ctx context.Context, passwordHash string, updatedAt time.Time, passwordResetTokenHash string) (User, error) {
+	row := q.db.QueryRow(ctx, consumePasswordResetToken, passwordHash, updatedAt, passwordResetTokenHash)
+	var u User
+	err := row.Scan(
+		&u.ID,
+		&u.Email,
+		&u.DisplayName,
+		&u.PasswordHash,
+		&u.Role,
+		&u.IsSuspended,
+		&u.SuspendedAt,
+		&u.SuspendedReason,
+		&u.InviteTokenHash,
+		&u.InviteExpiresAt,
+		&u.PasswordResetTokenHash,
+		&u.PasswordResetExpiresAt,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+	)
+	return u, err
 }
 
 const updateUserProfile = `-- name: UpdateUserProfile :exec

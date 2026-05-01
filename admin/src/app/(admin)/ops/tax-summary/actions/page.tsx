@@ -11,13 +11,16 @@ interface ActionResponse {
 export default function TaxActionsPage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [targetUserId, setTargetUserId] = useState("");
 
   const handleRecompute = async () => {
     try {
       setLoading(true);
       setResult(null);
+      const trimmed = targetUserId.trim();
       const res = await apiJson<ActionResponse>("/internal/tax/recompute", {
         method: "POST",
+        body: trimmed ? JSON.stringify({ user_id: trimmed }) : undefined,
       });
       setResult(res.message);
     } catch (e) {
@@ -61,6 +64,17 @@ export default function TaxActionsPage() {
 
       <div className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
         <h2 className="mb-4 text-md font-medium">Recompute Tax</h2>
+        <div className="mb-3">
+          <label className="mb-1 block text-sm text-gray-700 dark:text-gray-300">
+            Optional target user_id (admin-only)
+          </label>
+          <input
+            value={targetUserId}
+            onChange={(e) => setTargetUserId(e.target.value)}
+            placeholder="numeric user id (blank = current effective user)"
+            className="w-full rounded-lg border border-gray-200 p-2 dark:border-gray-700 dark:bg-gray-800"
+          />
+        </div>
         <button
           onClick={handleRecompute}
           disabled={loading}

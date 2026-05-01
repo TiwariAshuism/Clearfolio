@@ -61,10 +61,15 @@ func Run() error {
 
 	gofrApp.POST("/api/v1/auth/register", authHandler.Register)
 	gofrApp.POST("/api/v1/auth/login", authHandler.Login)
+	gofrApp.POST("/api/v1/auth/accept-invite", authHandler.AcceptInvite)
+	gofrApp.POST("/api/v1/auth/reset-password", authHandler.ResetPassword)
 	gofrApp.PATCH("/api/v1/user/profile", authHandler.UpdateProfile)
 
 	gofrApp.GET("/api/v1/admin/users", adminHandler.ListUsers)
 	gofrApp.GET("/api/v1/admin/users/{id}", adminHandler.GetUser)
+	gofrApp.PATCH("/api/v1/admin/users/{id}/suspension", adminHandler.SetSuspended)
+	gofrApp.POST("/api/v1/admin/users/{id}/invite", adminHandler.CreateInvite)
+	gofrApp.POST("/api/v1/admin/users/{id}/password-reset", adminHandler.CreatePasswordReset)
 
 	gofrApp.Run()
 

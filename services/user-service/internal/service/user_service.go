@@ -2,6 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -35,6 +39,11 @@ type UserService interface {
 	UpdateProfile(ctx context.Context, userID uint64, req dto.UpdateProfileRequest) error
 	AdminListUsers(ctx context.Context, limit, offset int32) ([]model.UserSummary, int64, error)
 	AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error)
+	AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error
+	AdminCreateInvite(ctx context.Context, id uint64) (*dto.AdminInviteResponse, error)
+	AdminCreatePasswordReset(ctx context.Context, id uint64) (*dto.AdminPasswordResetResponse, error)
+	AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error)
+	ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (*dto.AuthResponse, error)
 }
 
 type userService struct {
@@ -120,6 +129,10 @@ func (s *userService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Aut
 		return nil, err
 	}
 
+	if user.IsSuspended {
+		return nil, ErrInvalidCredentials
+	}
+
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
 		return nil, ErrInvalidCredentials
 	}
@@ -166,4 +179,86 @@ func (s *userService) AdminListUsers(ctx context.Context, limit, offset int32) (
 
 func (s *userService) AdminGetUser(ctx context.Context, id uint64) (*model.UserSummary, error) {
 	return s.userRepo.GetSummaryByID(ctx, id)
+}
+
+func (s *userService) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error {
+	return s.userRepo.SetSuspension(ctx, id, suspended, reason)
+}
+
+func (s *userService) AdminCreateInvite(ctx context.Context, id uint64) (*dto.AdminInviteResponse, error) {
+	token, tokenHash, err := newOpaqueToken()
+	if err != nil {
+		return nil, err
+	}
+	expiresAt := time.Now().Add(24 * time.Hour)
+	if err := s.userRepo.SetInviteToken(ctx, id, tokenHash, expiresAt); err != nil {
+		return nil, err
+	}
+	return &dto.AdminInviteResponse{InviteToken: token, ExpiresAt: expiresAt}, nil
+}
+
+func (s *userService) AdminCreatePasswordReset(ctx context.Context, id uint64) (*dto.AdminPasswordResetResponse, error) {
+	token, tokenHash, err := newOpaqueToken()
+	if err != nil {
+		return nil, err
+	}
+	expiresAt := time.Now().Add(30 * time.Minute)
+	if err := s.userRepo.SetPasswordResetToken(ctx, id, tokenHash, expiresAt); err != nil {
+		return nil, err
+	}
+	return &dto.AdminPasswordResetResponse{ResetToken: token, ExpiresAt: expiresAt}, nil
+}
+
+func (s *userService) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error) {
+	if req.InviteToken == "" || req.Password == "" {
+		return nil, ErrInvalidCredentials
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.userRepo.ConsumeInviteToken(ctx, hashOpaqueToken(req.InviteToken), string(hashedPassword), req.DisplayName)
+	if err != nil {
+		return nil, err
+	}
+	token, expiresIn, err := s.jwt.Generate(user.ID, user.Role)
+	if err != nil {
+		return nil, err
+	}
+	r := user.Role
+	return &dto.AuthResponse{AccessToken: token, TokenType: "Bearer", ExpiresIn: expiresIn, Role: &r}, nil
+}
+
+func (s *userService) ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (*dto.AuthResponse, error) {
+	if req.ResetToken == "" || req.Password == "" {
+		return nil, ErrInvalidCredentials
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.userRepo.ConsumePasswordResetToken(ctx, hashOpaqueToken(req.ResetToken), string(hashedPassword))
+	if err != nil {
+		return nil, err
+	}
+	token, expiresIn, err := s.jwt.Generate(user.ID, user.Role)
+	if err != nil {
+		return nil, err
+	}
+	r := user.Role
+	return &dto.AuthResponse{AccessToken: token, TokenType: "Bearer", ExpiresIn: expiresIn, Role: &r}, nil
+}
+
+func newOpaqueToken() (string, string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(b)
+	return token, hashOpaqueToken(token), nil
+}
+
+func hashOpaqueToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

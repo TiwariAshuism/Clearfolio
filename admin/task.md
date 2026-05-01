@@ -32,6 +32,20 @@ UPDATE users SET role = 'admin' WHERE email = 'your@email.com';
 | **I** | Backend inbox APIs + gateway routes when ready (placeholder page exists). |
 | **J** | Glitch/rate-limit copy; optional asset picker UI and caching. |
 | **K** | Shared **loading skeleton / error boundary**; **React Query / SWR**; add project-specific `admin/README` dev snippet (current README is template); tighten **sessionStorage → httpOnly** path for production. |
+
+### Pending highlights (copy/paste tracker)
+
+- **Ledger (Epic D)**: books summary/entries, cashflow, daily pages; optional ingest UI; ensure act-as applies everywhere.
+- **Tax (Epic E)**: monthly/realized/unmatched/schedule-vda/income-events/raw/what-if/health pages; Recompute + TDS import UI; handle downloads and error states cleanly.
+- **Portfolio (Epic F)**: history + per-asset + health views.
+- **Pipeline (Epic G)**: Binance/CSV/normalized ingest forms; multipart upload UI; health + rate-limit UX; payload validation help.
+- **Insights (Epic H)**: “mark read” action UI + health + empty states.
+- **Notifications (Epic I)**: backend inbox/list APIs + gateway routes + real UI (currently a documented gap/placeholder).
+- **Price (Epic J)**: spot/historical/health pages; reload-scheduler button (admin-only); better rate-limit/glitch messaging.
+- **User admin (Epic C expansion)**: suspend/ban, password reset/invite, richer audit trail for admin actions.
+- **Hardening / security**: move away from sessionStorage to httpOnly cookies + CSRF, centralize enforcement that /internal/* requires auth/admin at the gateway, add admin+act-as auditing.
+- **Docs/quality**: admin dev README snippet, consistent pagination patterns, integration/e2e smoke checklist, and reducing OpenAPI-vs-runtime drift where it exists.
+
 {P}
 ---
 
@@ -86,6 +100,15 @@ flowchart LR
 4. To view/act as another user, add header `X-Act-As-User: <id>` (admins only).
 
 ---
+
+## Ops runbook
+
+See `admin/OPS_RUNBOOK.md` for a production **same-origin proxy** setup,
+gateway timeouts, and internal auth/API key notes.
+
+## E2E / integration checklist
+
+See `admin/E2E_CHECKLIST.md`.
 
 ## Gateway route inventory
 

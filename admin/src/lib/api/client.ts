@@ -3,20 +3,57 @@ import { apiBaseURL } from "./env";
 const TOKEN_KEY = "crypto_admin_access_token";
 const ROLE_KEY = "crypto_admin_role";
 const ACT_AS_KEY = "crypto_admin_act_as_user";
+const ZUSTAND_AUTH_KEY = "crypto_admin_auth_v1";
+
+type ZustandPersisted<T> = {
+  state?: T;
+  version?: number;
+};
+
+type ZustandAuthState = {
+  token: string | null;
+  role: string | null;
+  actAsUser: string;
+};
+
+function readZustandAuthState(): ZustandAuthState | null {
+  if (typeof sessionStorage === "undefined") return null;
+  const raw = sessionStorage.getItem(ZUSTAND_AUTH_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as ZustandPersisted<ZustandAuthState>;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!parsed.state || typeof parsed.state !== "object") return null;
+    const { token, role, actAsUser } = parsed.state;
+    return {
+      token: typeof token === "string" || token === null ? token : null,
+      role: typeof role === "string" || role === null ? role : null,
+      actAsUser: typeof actAsUser === "string" ? actAsUser : "",
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function readStoredToken(): string | null {
   if (typeof sessionStorage === "undefined") return null;
-  return sessionStorage.getItem(TOKEN_KEY);
+  const legacy = sessionStorage.getItem(TOKEN_KEY);
+  if (legacy) return legacy;
+  return readZustandAuthState()?.token ?? null;
 }
 
 export function readStoredRole(): string | null {
   if (typeof sessionStorage === "undefined") return null;
-  return sessionStorage.getItem(ROLE_KEY);
+  const legacy = sessionStorage.getItem(ROLE_KEY);
+  if (legacy) return legacy;
+  return readZustandAuthState()?.role ?? null;
 }
 
 export function readStoredActAs(): string {
   if (typeof sessionStorage === "undefined") return "";
-  return sessionStorage.getItem(ACT_AS_KEY) ?? "";
+  const legacy = sessionStorage.getItem(ACT_AS_KEY);
+  if (legacy !== null) return legacy;
+  return readZustandAuthState()?.actAsUser ?? "";
 }
 
 export function persistAuth(token: string, role?: string | null) {
@@ -32,6 +69,7 @@ export function clearAuth() {
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(ROLE_KEY);
   sessionStorage.removeItem(ACT_AS_KEY);
+  sessionStorage.removeItem(ZUSTAND_AUTH_KEY);
 }
 
 export async function apiFetch(

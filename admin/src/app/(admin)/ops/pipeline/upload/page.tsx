@@ -1,10 +1,13 @@
 "use client";
 
 import { apiFetch } from "@/lib/api/client";
+import { useAuthStore } from "@/store/auth";
 import React, { useState } from "react";
 
 export default function PipelineUploadPage() {
+  const actAsUser = useAuthStore((s) => s.actAsUser);
   const [file, setFile] = useState<File | null>(null);
+  const [userId, setUserId] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
@@ -18,10 +21,22 @@ export default function PipelineUploadPage() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await apiFetch("/internal/pipeline/csv/upload", {
+      const effectiveUserId = (userId || actAsUser).trim();
+      if (!effectiveUserId) {
+        throw new Error(
+          "Missing user_id. Set X-Act-As-User in the banner or enter a user id."
+        );
+      }
+
+      const res = await apiFetch(
+        `/internal/pipeline/csv/upload?user_id=${encodeURIComponent(
+          effectiveUserId
+        )}`,
+        {
         method: "POST",
         body: formData,
-      });
+        }
+      );
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
@@ -39,6 +54,20 @@ export default function PipelineUploadPage() {
         CSV Multi-part Upload
       </h1>
       <form onSubmit={handleUpload} className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
+        <div className="mb-4">
+          <label className="mb-2 block text-sm font-medium">
+            user_id (required)
+          </label>
+          <input
+            value={userId}
+            onChange={(e) => setUserId(e.target.value)}
+            placeholder={actAsUser ? `Using act-as: ${actAsUser}` : "numeric user id"}
+            className="w-full rounded-lg border border-gray-200 p-2 dark:border-gray-700 dark:bg-gray-800"
+          />
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Must match the effective user (your own user id, or X-Act-As-User for admins).
+          </p>
+        </div>
         <div className="mb-4">
           <label className="mb-2 block text-sm font-medium">Select CSV File</label>
           <input

@@ -53,6 +53,30 @@ func (h *AuthHandler) Login(ctx *gofr.Context) (interface{}, error) {
 	return resp, nil
 }
 
+func (h *AuthHandler) AcceptInvite(ctx *gofr.Context) (interface{}, error) {
+	var req dto.AcceptInviteRequest
+	if err := ctx.Bind(&req); err != nil {
+		return nil, err
+	}
+	resp, err := h.authService.AcceptInvite(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (h *AuthHandler) ResetPassword(ctx *gofr.Context) (interface{}, error) {
+	var req dto.ResetPasswordRequest
+	if err := ctx.Bind(&req); err != nil {
+		return nil, err
+	}
+	resp, err := h.authService.ResetPassword(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 func (h *AuthHandler) UpdateProfile(ctx *gofr.Context) (interface{}, error) {
 	var req dto.UpdateProfileRequest
 	if err := ctx.Bind(&req); err != nil {

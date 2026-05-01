@@ -1,0 +1,39 @@
+.git
+.gitignore
+
+# Local editor / tooling
+.vscode
+.idea
+.cursor
+
+# OS junk
+Thumbs.db
+Desktop.ini
+
+# Logs & temp
+**/*.log
+**/*.tmp
+**/tmp
+**/.tmp
+
+# Language/tool caches & build outputs
+**/node_modules
+**/dist
+**/build
+**/out
+**/coverage
+**/.cache
+**/.pytest_cache
+**/__pycache__
+**/*.pyc
+
+# Go build artifacts (common local patterns)
+**/*.test
+**/*.out
+
+# Graphify output (generated)
+graphify-out
+
+# Secrets (should never be copied into images)
+.env
+.env.*

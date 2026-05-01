@@ -10,14 +10,18 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/ashutoshkumar/crypto-app/shared/db"
+	"github.com/ashutoshkumar/crypto-app/shared/utils"
 	"golang.org/x/time/rate"
 )
 
@@ -74,10 +78,25 @@ func Run() error {
 
 	router.Use(corsFromEnv())
 
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	var jwtMgr *utils.JWTManager
+	if jwtSecret != "" {
+		jwtMgr = utils.NewJWTManager(jwtSecret, "", 24*time.Hour, "")
+	}
+
+	auditPool, err := newAuditPoolFromEnv()
+	if err != nil {
+		return err
+	}
+	if auditPool != nil {
+		defer auditPool.Close()
+		router.Use(adminAuditLogger(auditPool, jwtMgr))
+	}
+
 	router.Use(internalAuthGuard())
 
 	// Edge guardrails: avoid overload during launch bursts.
-	router.Use(requestTimeout(60 * time.Second))
+	router.Use(requestTimeout(envOrDefaultSeconds("GATEWAY_REQUEST_TIMEOUT_SECONDS", 60)))
 	router.Use(requestMetrics(reqsTotal, reqDuration))
 	router.Use(rateLimitByPrefix(map[string]rateLimitConfig{
 		"/api/v1/auth":        {RPS: 25, Burst: 50},
@@ -134,6 +153,10 @@ func Run() error {
 	router.Any("/api/v1/user/*path", func(c *gin.Context) {
 		userProxy.ServeHTTP(c.Writer, c.Request)
 	})
+
+	// Gateway-owned admin audit log API (centralized).
+	// Register BEFORE the /api/v1/admin/*path reverse proxy route.
+	router.GET("/api/v1/admin/audit-logs", adminJWTRequired(jwtMgr), adminAuditLogsHandler(auditPool))
 
 	router.Any("/api/v1/admin/*path", func(c *gin.Context) {
 		userProxy.ServeHTTP(c.Writer, c.Request)
@@ -240,10 +263,10 @@ func Run() error {
 	srv := &http.Server{
 		Addr:              ":8080",
 		Handler:           router,
-		ReadTimeout:       10 * time.Second,
-		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      20 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		ReadTimeout:       envOrDefaultSeconds("GATEWAY_READ_TIMEOUT_SECONDS", 10),
+		ReadHeaderTimeout: envOrDefaultSeconds("GATEWAY_READ_HEADER_TIMEOUT_SECONDS", 5),
+		WriteTimeout:      envOrDefaultSeconds("GATEWAY_WRITE_TIMEOUT_SECONDS", 20),
+		IdleTimeout:       envOrDefaultSeconds("GATEWAY_IDLE_TIMEOUT_SECONDS", 120),
 		MaxHeaderBytes:    1 << 20,
 	}
 	return srv.ListenAndServe()
@@ -357,16 +380,57 @@ func limitRequestBodyBytes(c *gin.Context, maxBytes int64) {
 func internalAuthGuard() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/internal/") {
-			auth := c.GetHeader("Authorization")
-			if auth == "" {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-					"error": "Authorization header required for internal routes",
-				})
+			if isAuthorizedInternalRequest(c.Request) {
+				c.Next()
 				return
 			}
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "Authorization or X-API-Key required for internal routes",
+			})
+			return
 		}
 		c.Next()
 	}
+}
+
+func envOrDefaultSeconds(key string, fallback int) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return time.Duration(fallback) * time.Second
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return time.Duration(fallback) * time.Second
+	}
+	return time.Duration(n) * time.Second
+}
+
+func isAuthorizedInternalRequest(r *http.Request) bool {
+	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		return true
+	}
+	key := strings.TrimSpace(r.Header.Get("X-API-Key"))
+	if key == "" {
+		return false
+	}
+	allowed := strings.TrimSpace(os.Getenv("INTERNAL_API_KEYS"))
+	if allowed == "" {
+		return false
+	}
+	for _, candidate := range strings.Split(allowed, ",") {
+		if strings.TrimSpace(candidate) == key {
+			return true
+		}
+	}
+	return false
+}
+
+func newAuditPoolFromEnv() (*pgxpool.Pool, error) {
+	url := strings.TrimSpace(os.Getenv("AUDIT_LOG_DB_URL"))
+	if url == "" {
+		return nil, nil
+	}
+	return db.NewPostgresPool(context.Background(), url)
 }
 
 func clientIPFromRequest(r *http.Request) string {

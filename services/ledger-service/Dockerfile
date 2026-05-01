@@ -1,7 +1,7 @@
 # Build from repository root:
 #   docker build -f services/ledger-service/Dockerfile .
 # syntax=docker/dockerfile:1.7
-FROM golang:1.25-alpine AS builder
+FROM golang:1.25-alpine3.21 AS builder
 
 WORKDIR /app
 
@@ -32,13 +32,12 @@ COPY services/tax-service ./services/tax-service
 COPY services/insights-service ./services/insights-service
 COPY services/notification-service ./services/notification-service
 COPY services/portfolio-service ./services/portfolio-service
-COPY services/portfolio-service ./services/portfolio-service
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     cd services/ledger-service && CGO_ENABLED=0 go build -o /ledger-service ./cmd/main.go
 
-FROM alpine:latest
+FROM gcr.io/distroless/static-debian12:nonroot
 
 WORKDIR /
 

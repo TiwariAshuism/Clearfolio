@@ -101,6 +101,58 @@ func (m *mockUserRepo) GetSummaryByID(ctx context.Context, id uint64) (*model.Us
 	}, nil
 }
 
+func (m *mockUserRepo) SetSuspension(ctx context.Context, id uint64, suspended bool, reason string) error {
+	u, err := m.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	u.IsSuspended = suspended
+	if suspended {
+		now := time.Now()
+		u.SuspendedAt = &now
+		u.SuspendedReason = reason
+	} else {
+		u.SuspendedAt = nil
+		u.SuspendedReason = ""
+	}
+	return nil
+}
+
+func (m *mockUserRepo) SetInviteToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error {
+	u, err := m.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	_ = expiresAt
+	u.UpdatedAt = time.Now()
+	// Store token hash in PasswordHash field is wrong; keep in email-keyed side map is overkill for these tests.
+	_ = tokenHash
+	return nil
+}
+
+func (m *mockUserRepo) ConsumeInviteToken(ctx context.Context, tokenHash string, passwordHash string, displayName string) (*model.User, error) {
+	_ = tokenHash
+	// For unit tests that don't cover invite flow, return not found.
+	return nil, repository.ErrUserNotFound
+}
+
+func (m *mockUserRepo) SetPasswordResetToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error {
+	u, err := m.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	_ = expiresAt
+	u.UpdatedAt = time.Now()
+	_ = tokenHash
+	return nil
+}
+
+func (m *mockUserRepo) ConsumePasswordResetToken(ctx context.Context, tokenHash string, passwordHash string) (*model.User, error) {
+	_ = tokenHash
+	_ = passwordHash
+	return nil, repository.ErrUserNotFound
+}
+
 func TestUserService_Register(t *testing.T) {
 	repo := &mockUserRepo{users: make(map[string]*model.User)}
 	jwtManager := utils.NewJWTManager("secret", "issuer", 1*time.Hour, "")

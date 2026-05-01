@@ -82,3 +82,62 @@ func (mw loggingMiddleware) AdminGetUser(ctx context.Context, id uint64) (u *mod
 	}(time.Now())
 	return mw.next.AdminGetUser(ctx, id)
 }
+
+func (mw loggingMiddleware) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) (err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminSetSuspended",
+			"user_id", id,
+			"suspended", suspended,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminSetSuspended(ctx, id, suspended, reason)
+}
+
+func (mw loggingMiddleware) AdminCreateInvite(ctx context.Context, id uint64) (resp *dto.AdminInviteResponse, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminCreateInvite",
+			"user_id", id,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminCreateInvite(ctx, id)
+}
+
+func (mw loggingMiddleware) AdminCreatePasswordReset(ctx context.Context, id uint64) (resp *dto.AdminPasswordResetResponse, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AdminCreatePasswordReset",
+			"user_id", id,
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AdminCreatePasswordReset(ctx, id)
+}
+
+func (mw loggingMiddleware) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (resp *dto.AuthResponse, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "AcceptInvite",
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.AcceptInvite(ctx, req)
+}
+
+func (mw loggingMiddleware) ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (resp *dto.AuthResponse, err error) {
+	defer func(begin time.Time) {
+		_ = mw.logger.Log(
+			"method", "ResetPassword",
+			"err", err,
+			"took", time.Since(begin),
+		)
+	}(time.Now())
+	return mw.next.ResetPassword(ctx, req)
+}

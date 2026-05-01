@@ -1,7 +1,7 @@
 # Build from repository root:
 #   docker build -f services/tax-service/Dockerfile .
 # syntax=docker/dockerfile:1.7
-FROM golang:1.25-alpine AS builder
+FROM golang:1.25-alpine3.21 AS builder
 
 WORKDIR /app
 
@@ -36,7 +36,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     cd services/tax-service && CGO_ENABLED=0 go build -o /tax-service ./cmd/main.go
 
-FROM alpine:latest
+FROM gcr.io/distroless/static-debian12:nonroot
 
 WORKDIR /
 

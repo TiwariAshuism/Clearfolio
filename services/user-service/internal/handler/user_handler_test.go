@@ -67,6 +67,43 @@ func (m *mockUserService) AdminGetUser(ctx context.Context, id uint64) (*model.U
 	return u, args.Error(1)
 }
 
+func (m *mockUserService) AdminSetSuspended(ctx context.Context, id uint64, suspended bool, reason string) error {
+	args := m.Called(ctx, id, suspended, reason)
+	return args.Error(0)
+}
+
+func (m *mockUserService) AdminCreateInvite(ctx context.Context, id uint64) (*dto.AdminInviteResponse, error) {
+	args := m.Called(ctx, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*dto.AdminInviteResponse), args.Error(1)
+}
+
+func (m *mockUserService) AdminCreatePasswordReset(ctx context.Context, id uint64) (*dto.AdminPasswordResetResponse, error) {
+	args := m.Called(ctx, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*dto.AdminPasswordResetResponse), args.Error(1)
+}
+
+func (m *mockUserService) AcceptInvite(ctx context.Context, req dto.AcceptInviteRequest) (*dto.AuthResponse, error) {
+	args := m.Called(ctx, req)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*dto.AuthResponse), args.Error(1)
+}
+
+func (m *mockUserService) ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) (*dto.AuthResponse, error) {
+	args := m.Called(ctx, req)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*dto.AuthResponse), args.Error(1)
+}
+
 func TestAuthHandler_UpdateProfile(t *testing.T) {
 	t.Run("successful profile update", func(t *testing.T) {
 		mockSvc := new(mockUserService)

@@ -19,10 +19,12 @@ export default function OpsInsightsPage() {
   const [data, setData] = useState<Insight[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const fetchData = async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await apiJson<Insight[]>("/api/v1/insights");
       setData(res);
     } catch (e) {
@@ -38,10 +40,11 @@ export default function OpsInsightsPage() {
 
   const handleMarkRead = async (id: string) => {
     try {
+      setActionError(null);
       await apiJson(`/api/v1/insights/${id}/read`, { method: "POST" });
       fetchData();
     } catch (e) {
-      console.error("Failed to mark insight as read", e);
+      setActionError(e instanceof Error ? e.message : "Failed to mark as read");
     }
   };
 
@@ -94,6 +97,11 @@ export default function OpsInsightsPage() {
         error={error}
         emptyMessage="No insights found"
       />
+      {actionError ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600 dark:border-red-900/30 dark:bg-red-900/20 dark:text-red-400">
+          {actionError}
+        </div>
+      ) : null}
     </div>
   );
 }

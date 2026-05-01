@@ -266,11 +266,54 @@ Ensure-RedpandaTopic -Name "pipeline.failed.v1"
 Write-Step "Starting app services"
 Invoke-Compose -ComposeArgs @("up", "-d", "--build", "pipeline-service", "ledger-service", "tax-service", "user-service", "api-gateway")
 
+Write-Step "Waiting for gateway to accept connections"
+Wait-HttpOk "$GatewayBaseUrl/metrics" -TimeoutSec 120
+
 Write-Step "Logging in to user-service (real JWT)"
 $email = "e2e-$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())@example.com"
 $password = "e2e-password-123"
 $jwt = Ensure-Auth -Email $email -Password $password
 $UserId = Get-JwtUserId -Token $jwt
+$authHeaders = @{ Authorization = "Bearer $jwt" }
+
+Write-Step "Promoting user to admin (for admin API checks)"
+try {
+    & docker exec -e PGPASSWORD=password crypto-postgres psql -U user -d crypto_db -c "UPDATE users SET role = 'admin' WHERE id = $UserId;" | Out-Null
+} catch {
+    throw "failed to promote user $UserId to admin"
+}
+
+Write-Step "Refreshing JWT after role change"
+$jwt = Ensure-Auth -Email $email -Password $password
+$authHeaders = @{ Authorization = "Bearer $jwt" }
+
+Write-Step "Admin API sanity checks (users list)"
+$adminUsers = Invoke-Json -Method "GET" -Url "$GatewayBaseUrl/api/v1/admin/users?limit=1&offset=0" -Body $null -Headers $authHeaders
+Assert-True ($null -ne $adminUsers) "admin users list failed"
+
+Write-Step "Creating password reset token (admin)"
+$resetResp = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/api/v1/admin/users/$UserId/password-reset" -Body @{} -Headers $authHeaders
+$resetToken = [string]$resetResp.reset_token
+Assert-True (-not [string]::IsNullOrWhiteSpace($resetToken)) "admin password-reset did not return reset_token"
+
+Write-Step "Resetting password using token"
+$newPassword = "Password-Reset-123!"
+$resetLogin = Invoke-Json -Method "POST" -Url "$GatewayBaseUrl/api/v1/auth/reset-password" -Body @{ reset_token = $resetToken; password = $newPassword } -Headers @{}
+Assert-True (-not [string]::IsNullOrWhiteSpace([string]$resetLogin.access_token)) "reset-password did not return access_token"
+$password = $newPassword
+
+Write-Step "Suspending user (admin) then verifying login fails"
+$null = Invoke-Json -Method "PATCH" -Url "$GatewayBaseUrl/api/v1/admin/users/$UserId/suspension" -Body @{ suspended = $true; reason = "e2e test" } -Headers $authHeaders
+try {
+    $null = Ensure-Auth -Email $email -Password $password
+    throw "expected login to fail for suspended user"
+} catch {
+    # expected
+}
+
+Write-Step "Unsuspending user (admin) then verifying login works"
+$null = Invoke-Json -Method "PATCH" -Url "$GatewayBaseUrl/api/v1/admin/users/$UserId/suspension" -Body @{ suspended = $false; reason = "" } -Headers $authHeaders
+$jwt = Ensure-Auth -Email $email -Password $password
 $authHeaders = @{ Authorization = "Bearer $jwt" }
 
 Write-Step "Waiting for service health endpoints"

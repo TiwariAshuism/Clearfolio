@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/model"
 	"github.com/ashutoshkumar/crypto-app/services/user-service/internal/repository/usersql"
@@ -28,6 +29,9 @@ func rowToModel(u usersql.User) *model.User {
 		DisplayName:  u.DisplayName,
 		PasswordHash: u.PasswordHash,
 		Role:         u.Role,
+		IsSuspended:  u.IsSuspended,
+		SuspendedAt:  u.SuspendedAt,
+		SuspendedReason: u.SuspendedReason,
 		CreatedAt:    u.CreatedAt,
 		UpdatedAt:    u.UpdatedAt,
 	}
@@ -39,6 +43,7 @@ func summaryToModel(s usersql.UserSummary) *model.UserSummary {
 		Email:       s.Email,
 		DisplayName: s.DisplayName,
 		Role:        s.Role,
+		IsSuspended: s.IsSuspended,
 		CreatedAt:   s.CreatedAt,
 		UpdatedAt:   s.UpdatedAt,
 	}
@@ -110,4 +115,50 @@ func (r *postgresUserRepository) GetSummaryByID(ctx context.Context, id uint64) 
 		return nil, err
 	}
 	return summaryToModel(row), nil
+}
+
+func (r *postgresUserRepository) SetSuspension(ctx context.Context, id uint64, suspended bool, reason string) error {
+	now := time.Now()
+	var suspendedAt *time.Time
+	if suspended {
+		suspendedAt = &now
+	} else {
+		suspendedAt = nil
+		reason = ""
+	}
+	return r.q.SetUserSuspension(ctx, suspended, suspendedAt, reason, now, id)
+}
+
+func (r *postgresUserRepository) SetInviteToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error {
+	now := time.Now()
+	return r.q.SetInviteToken(ctx, tokenHash, &expiresAt, now, id)
+}
+
+func (r *postgresUserRepository) ConsumeInviteToken(ctx context.Context, tokenHash string, passwordHash string, displayName string) (*model.User, error) {
+	now := time.Now()
+	row, err := r.q.ConsumeInviteToken(ctx, passwordHash, displayName, now, tokenHash)
+	if err != nil {
+		if usersql.ErrNoRows(err) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+	return rowToModel(row), nil
+}
+
+func (r *postgresUserRepository) SetPasswordResetToken(ctx context.Context, id uint64, tokenHash string, expiresAt time.Time) error {
+	now := time.Now()
+	return r.q.SetPasswordResetToken(ctx, tokenHash, &expiresAt, now, id)
+}
+
+func (r *postgresUserRepository) ConsumePasswordResetToken(ctx context.Context, tokenHash string, passwordHash string) (*model.User, error) {
+	now := time.Now()
+	row, err := r.q.ConsumePasswordResetToken(ctx, passwordHash, now, tokenHash)
+	if err != nil {
+		if usersql.ErrNoRows(err) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+	return rowToModel(row), nil
 }
