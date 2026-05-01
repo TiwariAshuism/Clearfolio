@@ -47,6 +47,8 @@ def generate_data():
         user_total_profit = 0
         user_taxable_profit = 0
 
+        user_holdings = {}
+
         for t_idx in range(1, num_trades + 1):
             trade_id = f"T{u_idx}-{t_idx}"
             asset = assets[(u_idx + t_idx) % len(assets)]
@@ -119,7 +121,7 @@ def generate_data():
             sql_lines.append(f"INSERT INTO pipeline_processed_transactions (reference_id, user_id, source, processed_at, payload_hash) VALUES ('REF-BUY-{trade_id}', '{user_id_str}', 'MANUAL', '{buy_ts}', '{buy_hash}') ON CONFLICT (reference_id) DO NOTHING;")
             sql_lines.append(f"INSERT INTO pipeline_processed_transactions (reference_id, user_id, source, processed_at, payload_hash) VALUES ('REF-SELL-{trade_id}', '{user_id_str}', 'MANUAL', '{sell_ts}', '{sell_hash}') ON CONFLICT (reference_id) DO NOTHING;")
 
-        # 4. tax_open_lots (Adding one open lot per user for diversity)
+        # 4. tax_open_lots and portfolio_holdings
         ol_trade_id = f"T{u_idx}-OPEN"
         ol_asset = assets[u_idx % len(assets)]
         ol_qty = round(random.uniform(1, 10), 4)
@@ -130,6 +132,10 @@ def generate_data():
         sql_lines.append(f"INSERT INTO ledger_entries (id, user_id, entry_type, asset, amount, value_in_inr, reference_id, group_id, occurred_at, created_at) VALUES ('{ol_buy_uuid}', '{user_id_str}', 'BUY', '{ol_asset}', {ol_qty}, {ol_buy_price * ol_qty}, 'REF-BUY-{ol_trade_id}', 'G-{ol_trade_id}', '{ol_buy_ts}', '{ol_buy_ts}') ON CONFLICT (id) DO NOTHING;")
         sql_lines.append(f"INSERT INTO tax_open_lots (id, user_id, asset, buy_entry_id, buy_occurred_at, qty_remaining, cost_remaining_paise, created_at, updated_at) VALUES ('{ol_uuid}', '{user_id_str}', '{ol_asset}', '{ol_buy_uuid}', '{ol_buy_ts}', {ol_qty}, {int(ol_buy_price * ol_qty * 100)}, '{ol_buy_ts}', '{ol_buy_ts}') ON CONFLICT (id) DO NOTHING;")
 
+        # Portfolio holdings for the open lot
+        hold_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"HOLD-{u_idx}-{ol_asset}"))
+        sql_lines.append(f"INSERT INTO portfolio_holdings (id, user_id, asset, quantity, total_cost_basis_paise, avg_cost_paise_per_unit, updated_at) VALUES ('{hold_uuid}', '{user_id_str}', '{ol_asset}', {ol_qty}, {int(ol_buy_price * ol_qty * 100)}, {ol_buy_price * 100}, '{ol_buy_ts}') ON CONFLICT (id) DO NOTHING;")
+
         # 5. tax_summary
         expected_tax = round(user_taxable_profit * 0.10, 2)
         summary_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"SUM-{u_idx}"))
@@ -139,6 +145,17 @@ def generate_data():
         insight_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"INS-{u_idx}"))
         payload = json.dumps({"top_asset": assets[random.randint(0, 5)], "trade_count": num_trades})
         sql_lines.append(f"INSERT INTO tax_insights (id, user_id, insight_key, payload, created_at) VALUES ('{insight_uuid}', '{user_id_str}', 'TRADING_SUMMARY', '{payload}', '{created_at}') ON CONFLICT (id) DO NOTHING;")
+
+        # 7. notifications
+        notif_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"NOTIF-{u_idx}"))
+        sql_lines.append(f"INSERT INTO notifications (id, user_id, title, body, type, status, created_at) VALUES ('{notif_uuid}', '{user_id_str}', 'Tax Computation Complete', 'Your tax summary for FY 2025 is ready.', 'TAX_UPDATE', 'sent', '{created_at}') ON CONFLICT (id) DO NOTHING;")
+
+        # 8. portfolio_snapshots
+        snap_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"SNAP-{u_idx}"))
+        total_value = int(ol_buy_price * ol_qty * 100 * 1.1) # 10% unrealized gain for snapshot
+        total_invested = int(ol_buy_price * ol_qty * 100)
+        unrealized_pnl = total_value - total_invested
+        sql_lines.append(f"INSERT INTO portfolio_snapshots (id, user_id, total_value_paise, total_invested_paise, total_unrealized_pnl_paise, prices, created_at) VALUES ('{snap_uuid}', '{user_id_str}', {total_value}, {total_invested}, {unrealized_pnl}, '{json.dumps({ol_asset: ol_buy_price*1.1})}', '{ol_buy_ts}') ON CONFLICT (id) DO NOTHING;")
 
         users.append({
             "user_id": user_id_str,
